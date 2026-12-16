@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiz Assistant — тест 7</title>
+<style>
+:root{color-scheme:dark;--bg:#102131;--card:#182c3f;--line:#3a5265;--muted:#a9bccb;--accent:#a9e8d5}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eaf4fb;font:16px/1.5 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:20px 14px 40px}h1{font-size:25px;line-height:1.2;margin:0 0 8px}h2{font-size:19px;margin:0 0 10px}p{margin:8px 0;color:var(--muted)}
+section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:17px;margin-top:16px}button,input{font:inherit;border:1px solid var(--line);border-radius:9px;padding:12px;width:100%;margin-top:8px}button{background:var(--accent);color:#13352b;font-weight:650;cursor:pointer}button.secondary{background:#223c51;color:#eaf4fb}button:disabled{opacity:.5;cursor:default}input{background:#102131;color:inherit}pre{white-space:pre-wrap;overflow-wrap:anywhere;min-height:70px;background:#102131;border-radius:10px;padding:12px;font:13px/1.5 ui-monospace,monospace}.small{font-size:13px}.row{display:flex;gap:8px}.row>*{flex:1}
+</style>
+</head>
+<body><main>
+<h1>Quiz Assistant — тест 7</h1>
+<p>Проверка поисковых API на восьми фиксированных тренировочных вопросах. Без микрофона, нейросети и ключей.</p>
+<section><h2>1. DuckDuckGo Instant Answers</h2>
+<p>Сначала проверим доступность API на одном вопросе. Если получим JSON, продолжим остальные. API может вернуть краткие справки вместо готового ответа.</p>
+<button id="ddg">Проверить DuckDuckGo</button>
+</section>
+<section><h2>2. SearXNG</h2>
+<p>Нужен адрес своего сервера или сервера, оператор которого разрешает программный поиск в формате JSON. Публичные серверы часто отключают этот формат. Если такого адреса нет, пропусти этот шаг.</p>
+<label for="server">Адрес разрешённого сервера</label>
+<input id="server" type="url" placeholder="https://your-search.example" autocomplete="off">
+<button class="secondary" id="searx">Проверить SearXNG</button>
+</section>
+<section><h2>3. Результаты</h2>
+<p id="status" role="status">Готово к запуску.</p>
+<div class="row"><button id="stop" class="secondary" disabled>Стоп</button><button id="copy" class="secondary">Копировать отчёт</button></div>
+<pre id="report" aria-live="polite"></pre>
+<p class="small">Время измеряется от отправки запроса до чтения ответа. Ожидаемые ответы показаны для ручной проверки, они не используются для извлечения результатов.</p>
+</section>
+</main>
+<script>
+'use strict';
+const cases=[
+['Страна, знаменитая весенним цветением сакуры.','Япония'],
+['Как называют страну восходящего солнца?','Япония'],
+['У какого писателя есть произведение о мальчике по имени Том Сойер?','Марк Твен'],
+['Какой город прозвали Вечным городом?','Рим'],
+['Какое животное изображено на гербе Австралии наряду с эму?','Кенгуру'],
+['Как называется самая длинная река Европы?','Волга'],
+['Какой химический элемент обозначается символом Au?','Золото'],
+['Какова столица Канады?','Оттава']
+];
+const $=id=>document.getElementById(id);
+let running=false, stopped=false, controller=null;
+const report=$('report');
+const add=s=>{report.textContent+=s+'\n';};
+const seconds=t=>((performance.now()-t)/1000).toFixed(2);
+const clean=(s,n=450)=>String(s||'').replace(/\s+/g,' ').trim().slice(0,n);
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+function asSearx(s){
+ const u=new URL(s.trim());
+ if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash)throw Error('Нужен HTTPS-адрес сервера без логина, пароля и параметров.');
+ if(!u.pathname.endsWith('/search'))u.pathname=u.pathname.replace(/\/$/,'')+'/search';
+ return u;
+}
+function makeUrl(kind,q,base){
+ let u=kind==='ddg'?new URL('https://api.duckduckgo.com/'):new URL(base);
+ u.search=new URLSearchParams(kind==='ddg'?{q,format:'json',no_html:'1',no_redirect:'1'}:{q,format:'json',language:'ru-RU',categories:'general'}).toString();
+ return u;
+}
+function summarize(kind,data){
+ if(!data||typeof data!=='object'||Array.isArray(data))throw Error('Неожиданный формат JSON.');
+ if(kind==='ddg'){
+  if(!('AbstractText'in data||'Answer'in data||'RelatedTopics'in data))throw Error('JSON не похож на ответ DuckDuckGo.');
+  const fields=[['Прямой ответ',data.Answer],['Справка',data.AbstractText],['Определение',data.Definition]];
+  const lines=fields.filter(x=>clean(x[1])).map(x=>x[0]+': '+clean(x[1]));
+  const topics=(data.RelatedTopics||[]).flatMap(x=>Array.isArray(x.Topics)?x.Topics:[x]).filter(x=>x&&x.Text).slice(0,3);
+  if(topics.length)lines.push('Связанные темы: '+topics.map(x=>clean(x.Text,170)).join(' | '));
+  if(data.AbstractURL)lines.push('Источник: '+clean(data.AbstractURL,250));
+  return lines.length?lines.join('\n'):'Нет данных.';
+ }
+ if(!Array.isArray(data.results))throw Error('JSON не похож на ответ SearXNG.');
+ const answers=Array.isArray(data.answers)?data.answers.map(x=>typeof x==='string'?x:x?.answer).filter(Boolean):[];
+ const lines=answers.slice(0,3).map(a=>'Прямой ответ: '+clean(a));
+ for(const r of data.results.slice(0,3)){lines.push('• '+clean(r.title,170)+' — '+clean(r.content,350)+'\n  '+clean(r.url,250));}
+ return lines.length?lines.join('\n'):'Нет данных.';
+}
+async function run(kind){
+ if(running)return;
+ let base;
+ if(kind==='searx'){try{base=asSearx($('server').value);}catch(e){$('status').textContent=e.message;return;}}
+ running=true;stopped=false;$('ddg').disabled=$('searx').disabled=true;$('stop').disabled=false;
+ add('\n=== '+(kind==='ddg'?'DuckDuckGo':'SearXNG')+' ===');
+ let completed=0, total=0;
+ try{
+ for(let i=0;i<cases.length;i++){
+  if(stopped)break;
+  const [q,expected]=cases[i];$('status').textContent='Запрос '+(i+1)+' из '+cases.length;add('\n'+(i+1)+'. '+q);
+  const t=performance.now();controller=new AbortController();let timed=false;
+  const timer=setTimeout(()=>{timed=true;controller.abort();},12000);
+  try{
+   const res=await fetch(makeUrl(kind,q,base),{signal:controller.signal,credentials:'omit',cache:'no-store',redirect:'error',headers:{Accept:'application/json'},referrerPolicy:'no-referrer'});
+   if(!res.ok)throw Error('HTTP '+res.status+'; автоматические повторы не выполняются.');
+   if(!(res.headers.get('content-type')||'').toLowerCase().includes('json'))throw Error('Сервер не вернул JSON.');
+   const data=await res.json();const result=summarize(kind,data);
+   const elapsed=seconds(t);total+=Number(elapsed);completed++;
+   add(result);add('Ожидалось: '+expected+' | Время: '+elapsed+' с');
+  }catch(e){add('Ошибка: '+(stopped?'Остановлено':timed?'Тайм-аут 12 с':e.message||'Запрос недоступен')+' | '+seconds(t)+' с');add('Возможны ограничения CORS, сети, сервера или перенаправление. Точная причина не всегда доступна браузеру.');break;}
+  finally{clearTimeout(timer);controller=null;}
+  if(i<cases.length-1&&!stopped)await delay(1500);
+ }
+ }finally{
+ add('\nПолучено валидных JSON: '+completed+'/'+cases.length+(completed?' | Среднее время: '+(total/completed).toFixed(2)+' с':''));
+ $('status').textContent=stopped?'Остановлено.':'Проверка завершена. Скопируй отчёт.';running=false;$('ddg').disabled=$('searx').disabled=false;$('stop').disabled=true;
+ }
+}
+$('ddg').onclick=()=>run('ddg');$('searx').onclick=()=>run('searx');
+$('stop').onclick=()=>{stopped=true;controller?.abort();$('status').textContent='Останавливаем…';};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(report.textContent);$('status').textContent='Отчёт скопирован.';}catch{const sel=getSelection(),range=document.createRange();range.selectNodeContents(report);sel.removeAllRanges();sel.addRange(range);$('status').textContent='Текст выделен. Скопируй его вручную.';}};
+add('HTTPS: '+(location.protocol==='https:'?'да':'нет'));add('Тест 7 — только поиск');
+</script>
+</body></html>
