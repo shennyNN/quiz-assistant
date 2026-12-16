@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#142538">
+<title>Quiz Assistant — тест локального ИИ</title>
+<style>
+:root{color-scheme:dark;--bg:#101c2a;--panel:#192b3d;--line:#344b60;--fg:#eaf1f8;--sub:#abc0d0;--accent:#a7e8d2;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#172e42 0%,var(--bg) 62%);color:var(--fg)}main{width:min(100% - 32px,620px);margin:auto;padding:28px 0 32px}
+h1{font-size:29px;letter-spacing:-.9px;line-height:1.13;margin:6px 0 10px}h2{font-size:17px;margin:0 0 12px}.small{color:var(--sub);font-size:13px;line-height:1.55}.kicker{color:var(--accent);font-size:12px;letter-spacing:.08em;font-weight:650}.panel{padding:18px;border:1px solid var(--line);border-radius:18px;background:var(--panel);margin:14px 0}.row{display:flex;gap:8px;align-items:center;justify-content:space-between}.row button{flex:1}
+button,select{font:inherit}button{border:none;border-radius:12px;min-height:48px;padding:12px 14px;font-weight:650;cursor:pointer;background:var(--accent);color:#112c28;width:100%;margin-top:8px}button:disabled{opacity:.42;cursor:not-allowed}.secondary{background:#30465b;color:var(--fg)}
+button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+select{background:#112030;border:1px solid var(--line);color:var(--fg);padding:12px;border-radius:10px;width:100%}.status{background:#112030;border-radius:10px;padding:12px;color:var(--sub);white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.5;margin:12px 0}progress{width:100%;height:9px;accent-color:var(--accent);display:block}.hidden{display:none!important}.answer{font-size:23px;font-weight:650;color:var(--accent);line-height:1.35;overflow-wrap:anywhere;white-space:pre-wrap;margin:12px 0}.metrics{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.metric{border:1px solid var(--line);border-radius:11px;padding:10px}.metric strong{display:block;font-size:21px;font-variant-numeric:tabular-nums}a{color:var(--accent)}.history{display:grid;gap:8px}.result{border-top:1px solid var(--line);padding:10px 0}.result:first-child{border-top:0}.result strong{display:block;margin:4px 0;overflow-wrap:anywhere}.warn{color:#f5d490}
+</style>
+</head>
+<body>
+<main>
+<header><div class="kicker">QUIZ ASSISTANT · ТЕСТ 4</div><h1>Тест ответов по тексту · 1.5B</h1><p class="small">Сравниваем Qwen2.5 1.5B Instruct с предыдущей моделью 0.5B. Вопросы, тексты и настройки генерации не изменены.</p></header>
+<section class="panel">
+<h2>1. Совместимость телефона</h2>
+<p class="small">Тест проверит WebGPU, наличие ускорения и доступное место для кэша. Микрофон не используется.</p>
+<button id="check">Проверить устройство</button>
+<pre class="status" id="device" aria-live="polite">Проверка ещё не запущена.</pre>
+</section>
+<section class="panel">
+<h2>2. Загрузка модели</h2>
+<p class="small">Это более крупная модель, поэтому при первом запуске потребуется новая загрузка весов (прежняя модель не заменяется). Используй Wi-Fi. Загрузка может занять несколько минут. Тексты подготовлены заранее, интернет-поиск не подключён. После запуска возможны заметный расход батареи и нагрев; если телефон становится горячим, останови тест.</p>
+<button id="load" disabled>Загрузить локальную модель</button>
+<progress id="progress" max="1" value="0" aria-label="Прогресс загрузки"></progress>
+<pre class="status" id="loadStatus" aria-live="polite">Сначала проверь устройство.</pre>
+<button class="secondary hidden" id="unload">Выгрузить модель из памяти</button>
+</section>
+<section class="panel">
+<h2>3. Тестовые вопросы</h2>
+<p class="small">Модель получит вопрос и короткий справочный текст. Ожидаемые ответы в отчёте служат только для проверки, а не передаются модели отдельно.</p>
+<label class="small" for="question">Выбери один вопрос</label>
+<select id="question"></select>
+<details style="margin-top:12px"><summary class="small">Показать текст для модели</summary><p class="status" id="context"></p></details>
+<button id="ask" disabled>Получить ответ</button>
+<button id="stop" class="secondary hidden">Остановить генерацию</button>
+<div class="answer" id="answer" aria-live="polite">Ответ появится здесь.</div>
+<div class="metrics"><div class="metric"><span class="small">Первый символ</span><strong id="first">—</strong></div><div class="metric"><span class="small">Полный ответ</span><strong id="total">—</strong></div></div>
+<p class="small" id="expected"></p>
+<p class="small warn" id="generationStatus" role="status"></p>
+</section>
+<section class="panel">
+<div class="row"><h2>4. Результаты</h2><span class="small" id="count">0 тестов</span></div>
+<div class="history" id="history"><p class="small">Здесь будет список выполненных тестов.</p></div>
+<button id="copy" class="secondary" disabled>Скопировать результаты / диагностику</button>
+<textarea id="report" class="hidden" readonly style="width:100%; min-height:160px; margin-top:12px; background:#112030; color:#eaf1f8;"></textarea>
+</section>
+<p class="small">Модель может ошибаться даже при наличии текста. Тест не проверяет интернет-поиск. В тесте нет удалённого API генерации. Для первоначальной загрузки библиотека и веса получаются с общедоступных серверов. <a href="./">Вернуться в Quiz Assistant</a>.</p>
+</main>
+<script type="module">
+const $=id=>document.getElementById(id);
+const questions=[
+  {q:'Страна, знаменитая весенним цветением сакуры.',a:'Япония',c:'Весной цветение вишнёвых деревьев привлекает внимание во многих странах, в том числе в Китае и США. В Японии сакура стала одним из символов национальной культуры, а любование её цветами называется ханами. В Нидерландах известным весенним символом считаются тюльпаны.'},
+  {q:'Как называют страну восходящего солнца?',a:'Япония',c:'Япония расположена на островах в западной части Тихого океана. Её часто называют Страной восходящего солнца. Нидерланды известны своими ветряными мельницами, а Финляндию нередко именуют страной тысячи озёр.'},
+  {q:'У какого писателя есть произведение о мальчике по имени Том Сойер?',a:'Марк Твен',c:'Американский писатель Марк Твен создал роман «Приключения Тома Сойера», опубликованный в 1876 году. Мальчик Том живёт в небольшом городке у реки Миссисипи. Другой известный американский автор, Джек Лондон, написал «Белый Клык».'},
+  {q:'Какой город прозвали Вечным городом?',a:'Рим',c:'В Италии много городов с известными историческими памятниками. Рим, столица страны, имеет прозвище «Вечный город». Венеция знаменита каналами, а Флоренция — искусством эпохи Возрождения.'},
+  {q:'Какое животное изображено на гербе Австралии наряду с эму?',a:'Кенгуру',c:'На государственном гербе Австралии два животных поддерживают щит: кенгуру и эму. В стране распространены и другие животные, например коала и вомбат. Они не являются щитодержателями на гербе.'},
+  {q:'Как называется самая длинная река Европы?',a:'Волга',c:'Дунай протекает через несколько европейских государств. Волга является самой длинной рекой Европы. Рейн имеет большое транспортное значение, а Темза протекает через Лондон.'},
+  {q:'Какой химический элемент обозначается символом Au?',a:'Золото',c:'В таблице химических элементов серебро обозначается Ag, золото — Au, а медь — Cu. Обозначение Au связано с латинским названием aurum.'},
+  {q:'Какова столица Канады?',a:'Нет данных',c:'Канада находится в Северной Америке. Она имеет береговую линию у трёх океанов и граничит с США. В Канаде два официальных языка: английский и французский. В этом тексте название столицы не приводится.'}
+];
+const state={adapter:null,engine:null,model:'',loading:false,busy:false,stopped:false,tests:[],device:'',loadSeconds:null,librarySource:'',loadError:'',attempts:[]};
+const fmt=v=>Number.isFinite(v)?(v/1000).toFixed(1).replace('.',',')+' с':'—';
+const txt=(id,value)=>{$(id).textContent=String(value);};
+const visible=(id,yes)=>$(id).classList.toggle('hidden',!yes);
+for(const [i,t] of questions.entries()){const o=document.createElement('option');o.value=i;o.textContent=t.q;$('question').append(o);}
+function showContext(){const t=questions[Number($('question').value)||0];txt('context',t.c);}
+$('question').addEventListener('change',showContext);showContext();
+function setButtons(){
+  $('check').disabled=state.loading||state.busy||!!state.engine;
+  $('load').disabled=!state.adapter||state.loading||state.busy||!!state.engine;
+  $('ask').disabled=!state.engine||state.loading||state.busy;
+  $('question').disabled=state.busy;
+  visible('stop',state.busy);
+  visible('unload',!!state.engine&&!state.busy);
+}
+async function checkDevice(){
+  $('check').disabled=true;state.adapter=null;
+  try{
+    const lines=['HTTPS: '+(window.isSecureContext?'да':'нет')];
+    if(navigator.deviceMemory)lines.push('Память по оценке браузера: '+navigator.deviceMemory+' ГБ');
+    if(navigator.storage?.estimate){
+      try{const x=await navigator.storage.estimate();if(Number.isFinite(x.quota))lines.push('Доступная квота хранилища: '+(Math.max(0,x.quota-(x.usage||0))/1024**3).toFixed(1)+' ГБ (оценка браузера)');}catch{}
+    }
+    if(!navigator.gpu){lines.push('WebGPU: недоступен.');throw Error(lines.join('\n'));}
+    const adapter=await navigator.gpu.requestAdapter();
+    if(!adapter){lines.push('WebGPU: адаптер не найден.');throw Error(lines.join('\n'));}
+    state.adapter=adapter;
+    const f16=adapter.features.has('shader-f16');
+    state.model='Qwen2.5-1.5B-Instruct-'+(f16?'q4f16':'q4f32')+'_1-MLC';
+    lines.push('WebGPU: доступен','shader-f16: '+(f16?'да':'нет — пробуем FP32'),'Модель: '+state.model);
+    state.device=lines.join('\n');txt('device',state.device);txt('loadStatus','Устройство прошло базовую проверку. Загрузка пока не началась.');
+  }catch(e){state.device=e.message||String(e);txt('device',state.device);txt('loadStatus','Локальный запуск через WebGPU пока недоступен. Скопируй или пришли текст проверки.');state.adapter=null;}
+  finally{setButtons();}
+}
+const cdnSources=[
+  ['unpkg 0.2.84','https://unpkg.com/@mlc-ai/web-llm@0.2.84/lib/index.js'],
+  ['jsDelivr 0.2.84','https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.84/lib/index.js'],
+  ['jsDelivr 0.2.89','https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/lib/index.js'],
+  ['esm.sh 0.2.84','https://esm.sh/@mlc-ai/web-llm@0.2.84?bundle']
+];
+async function importLibrary(){
+  state.attempts=[];
+  for(const [name,url] of cdnSources){
+    txt('loadStatus','Загрузка библиотеки: '+name+'…\n'+state.attempts.join('\n'));
+    let timeout;
+    try{
+      const lib=await Promise.race([import(url),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('истекло время ожидания')),25000);})]);
+      if(typeof lib.CreateMLCEngine!=='function')throw Error('нет CreateMLCEngine');
+      if(!lib.prebuiltAppConfig?.model_list?.some(x=>x.model_id===state.model))throw Error('модель отсутствует в конфигурации');
+      state.librarySource=name;state.attempts.push(name+': успешно');return lib;
+    }catch(error){state.attempts.push(name+': '+(error.message||String(error)));}
+    finally{clearTimeout(timeout);}
+  }
+  throw Error('Ни один источник библиотеки не ответил.\n'+state.attempts.join('\n'));
+}
+async function loadModel(){
+  if(!state.adapter||state.loading||state.engine)return;
+  state.loading=true;state.loadError='';state.librarySource='';setButtons();$('progress').value=0;
+  txt('loadStatus','Загрузка библиотеки WebLLM…');
+  const start=performance.now();
+  try{
+    const webllm=await importLibrary();
+    txt('loadStatus','Библиотека загружена ('+state.librarySource+'). Начинается загрузка весов модели…');
+    state.engine=await webllm.CreateMLCEngine(state.model,{
+      initProgressCallback:report=>{
+        if(Number.isFinite(report.progress))$('progress').value=Math.min(1,Math.max(0,report.progress));
+        txt('loadStatus','Библиотека: '+state.librarySource+'\n'+(report.text||'Подготовка модели…'));
+      },
+      logLevel:'WARN'
+    },{context_window_size:1024});
+    state.loadSeconds=performance.now()-start;$('progress').value=1;
+    txt('loadStatus','Модель готова. Загрузка и инициализация: '+fmt(state.loadSeconds)+'.');
+  }catch(e){
+    state.engine=null;state.loadError=(state.librarySource?'Ошибка загрузки/запуска модели после успешного импорта '+state.librarySource+': ':'Ошибка загрузки библиотеки: ')+(e.message||String(e));txt('loadStatus',state.loadError+'\nСкопируй диагностику кнопкой ниже.');$('progress').value=0;
+  }finally{state.loading=false;setButtons();$('copy').disabled=false;}
+}
+async function runQuestion(){
+  if(!state.engine||state.busy)return;
+  const item=questions[Number($('question').value)];
+  state.busy=true;state.stopped=false;setButtons();txt('answer','Ожидаю ответ…');txt('first','—');txt('total','—');txt('expected','');txt('generationStatus','Генерация локально на телефоне…');
+  const start=performance.now();let first=null,answer='',failure='';
+  try{
+    const chunks=await state.engine.chat.completions.create({
+      messages:[{role:'system',content:'Ты извлекаешь ответы из справочного текста. Используй только сведения из текста. Ответь коротко на русском языке, без пояснений. Если ответа в тексте нет, напиши «Нет данных».'},{role:'user',content:'Текст: '+item.c+'\nВопрос: '+item.q+'\nКороткий ответ:'}],
+      temperature:0.1,max_tokens:24,stream:true
+    });
+    for await(const part of chunks){
+      const delta=part.choices?.[0]?.delta?.content||'';
+      if(delta){if(first===null){first=performance.now()-start;txt('first',fmt(first));}answer+=delta;txt('answer',answer);}
+    }
+  }catch(e){failure=e.message||String(e);txt('generationStatus','Ошибка генерации: '+failure);}
+  finally{
+    const total=performance.now()-start;txt('total',fmt(total));txt('expected','Ожидаемый ответ (для сравнения): '+item.a);
+    if(!failure)txt('generationStatus',state.stopped?'Генерация остановлена.':'Генерация завершена.');
+    if(!answer)txt('answer',state.stopped?'Остановлено.':'Ответ не получен.');
+    state.tests.push({q:item.q,a:answer||'—',expected:item.a,first,total,issue:failure||(state.stopped?'остановлено':'')});renderHistory();
+    state.busy=false;setButtons();
+  }
+}
+function renderHistory(){
+  const target=$('history');target.replaceChildren();txt('count',state.tests.length+' тестов');
+  state.tests.forEach(x=>{
+    const row=document.createElement('div');row.className='result';
+    const q=document.createElement('span');q.className='small';q.textContent=x.q;
+    const a=document.createElement('strong');a.textContent=x.a;
+    const t=document.createElement('span');t.className='small';t.textContent='Первый символ: '+fmt(x.first)+' · ответ: '+fmt(x.total)+(x.issue?' · '+x.issue:'');
+    row.append(q,a,t);target.append(row);
+  });$('copy').disabled=!state.tests.length;
+}
+async function copyReport(){
+  const report=['Quiz Assistant — тест 4, ответы по предоставленному тексту (1.5B)',state.device,'Источник библиотеки: '+(state.librarySource||'—'),...state.attempts,'Загрузка: '+fmt(state.loadSeconds),state.loadError,...state.tests.map((x,i)=>(i+1)+'. '+x.q+'\nОтвет: '+x.a+'\nОжидалось: '+x.expected+'\nПервый символ: '+fmt(x.first)+' | Время ответа: '+fmt(x.total)+(x.issue?' | '+x.issue:''))].join('\n\n');
+  try{await navigator.clipboard.writeText(report);txt('copy','Скопировано');}catch{$('report').value=report;visible('report',true);$('report').select();}
+}
+$('check').addEventListener('click',checkDevice);$('load').addEventListener('click',loadModel);$('ask').addEventListener('click',runQuestion);$('copy').addEventListener('click',copyReport);
+$('stop').addEventListener('click',()=>{state.stopped=true;try{state.engine?.interruptGenerate();}catch(e){txt('generationStatus','Не удалось прервать генерацию: '+e.message);}});
+$('unload').addEventListener('click',async()=>{if(state.busy||!state.engine)return;state.loading=true;setButtons();try{await state.engine.unload();txt('loadStatus','Модель выгружена. Файлы могут остаться в кэше браузера.');}catch(e){txt('loadStatus','Ошибка выгрузки: '+e.message);}finally{state.engine=null;state.loading=false;setButtons();}});
+setButtons();
+</script>
+</body>
+</html>
