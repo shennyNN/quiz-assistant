@@ -4,6 +4,7 @@
   const el = {listen:$('listen'), consent:$('consent'), micState:$('micState'), micLabel:$('micLabel'), micStatus:$('micStatus'), question:$('question'), interim:$('interim'), search:$('search'), autoSearch:$('autoSearch'), autoSpeak:$('autoSpeak'), searchStatus:$('searchStatus'), results:$('results'), speak:$('speak'), history:$('history')};
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let enabled = false, recognition = null, restartTimer = null, searchTimer = null;
+  let phraseOpen=false;
   let errors = 0, speaking = false, voiceToken = 0, currentResults = [], searchController = null, requestId = 0, lastQuery = '', history = [];
   const text = (element, value) => {element.textContent = value;};
   const voiceSupported = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
@@ -15,7 +16,7 @@
     el.listen.classList.toggle('stop', enabled);
   }
   function stopMic(message = 'Микрофон выключен.') {
-    enabled = false; clearTimeout(restartTimer); clearTimeout(searchTimer);
+    enabled = false; phraseOpen=false; clearTimeout(restartTimer); clearTimeout(searchTimer);
     const old = recognition; recognition = null;
     if (old) {try {old.abort();} catch {}}
     text(el.interim, ''); showMic(false,message);
@@ -41,11 +42,19 @@
           else interim += item[0].transcript+' ';
         }
         text(el.interim,interim.trim());
+        if(interim.trim())clearTimeout(searchTimer);
         if(final.trim()){
           errors=0;
-          el.question.value=final.trim();
+          if(!phraseOpen){requestId++;searchController?.abort();searchController=null;lastQuery='';el.question.value='';}
+          el.question.value=(el.question.value.trim()+' '+final.trim()).trim();
+          phraseOpen=true;
+        }
+        if(phraseOpen&&!interim.trim()){
           clearTimeout(searchTimer);
-          if(el.autoSearch.checked) searchTimer=setTimeout(()=>{if(enabled && el.autoSearch.checked) runSearch(el.question.value);},1000);
+          searchTimer=setTimeout(()=>{
+            phraseOpen=false;
+            if(enabled&&el.autoSearch.checked)runSearch(el.question.value);
+          },Number($('pause').value)||2000);
         }
       };
       r.onerror=event=>{
@@ -59,7 +68,7 @@
         if(err!=='no-speech' && ++errors>=3){stopMic('Распознавание несколько раз завершилось с ошибкой. Проверь интернет и включи микрофон снова.');return;}
         showMic(false,err==='no-speech'?'Речь не обнаружена. Возобновляю прослушивание…':'Ошибка распознавания. Повторная попытка…');
       };
-      r.onend=()=>{if(recognition!==r)return;recognition=null;text(el.interim,'');showMic(false,'Возобновляю прослушивание…');restart(errors?1600:450);};
+      r.onend=()=>{if(recognition!==r)return;recognition=null;text(el.interim,'');if(phraseOpen){clearTimeout(searchTimer);searchTimer=setTimeout(()=>{phraseOpen=false;if(enabled&&el.autoSearch.checked)runSearch(el.question.value);},Number($('pause').value)||2000);}showMic(false,'Возобновляю прослушивание…');restart(errors?1600:450);};
       showMic(false,'Подключаю микрофон…'); r.start();
     }catch{recognition=null;if(++errors>=3)stopMic('Не удалось запустить микрофон. Нажми «Начать распознавание» для новой попытки.');else restart(1600);}
   }
@@ -82,24 +91,25 @@
     stopSpeaking(); const token=++voiceToken; speaking=true;clearTimeout(restartTimer);
     if(recognition){const old=recognition;recognition=null;try{old.abort();}catch{}}
     if(enabled)showMic(false,'Пауза распознавания на время озвучивания.');
-    const u=new SpeechSynthesisUtterance(value);u.lang='ru-RU';u.rate=1.05;
+    const u=new SpeechSynthesisUtterance(value);u.lang='ru-RU';u.rate=Number($('rate').value)||1.05;
     const finish=()=>{if(token!==voiceToken)return;speaking=false;if(enabled){showMic(false,'Возобновляю прослушивание…');restart();}};
     u.onend=finish;u.onerror=finish;
     try{window.speechSynthesis.speak(u);}catch{finish();}
   }
   $('stopVoice').addEventListener('click',stopSpeaking);
   $('testVoice').addEventListener('click',()=>say('Проверка звука. Quiz Assistant.'));
-  el.speak.addEventListener('click',()=>{if(currentResults.length)say(currentResults[0].title+'. '+currentResults[0].extract);});
+  el.speak.addEventListener('click',()=>{if(currentResults.length)say(currentResults[0].kind==='fact'?currentResults[0].title:currentResults[0].title+'. '+currentResults[0].extract);});
   if(!voiceSupported){el.autoSpeak.disabled=true;$('testVoice').disabled=true;$('stopVoice').disabled=true;}
   function shorten(value,max=390){const s=(value||'').trim().replace(/\s+/g,' ');if(s.length<=max)return s;const cut=s.lastIndexOf(' ',max);return s.slice(0,cut>max/2?cut:max)+'…';}
   function renderResults(items){
     el.results.replaceChildren();currentResults=items;el.speak.disabled=!voiceSupported||!items.length;
     items.forEach(item=>{
-      const card=document.createElement('article');card.className='result';
+      const card=document.createElement('article');card.className='result '+item.kind;
       const title=document.createElement('h3');text(title,item.title);
-      const paragraph=document.createElement('p');text(paragraph,item.extract);
-      const link=document.createElement('a');link.href='https://ru.wikipedia.org/?curid='+encodeURIComponent(item.pageid);link.target='_blank';link.rel='noopener noreferrer';text(link,'Открыть статью ↗');
-      card.append(title,paragraph,link);el.results.append(card);
+      const paragraph=document.createElement('p');text(paragraph,shorten(item.extract));
+      const source=document.createElement('p');source.className='source';text(source,item.source);
+      const link=document.createElement('a');link.href=item.url;link.target='_blank';link.rel='noopener noreferrer';text(link,'Проверить источник ↗');
+      card.append(title,paragraph,source,link);el.results.append(card);
     });
   }
   function renderHistory(){
@@ -115,33 +125,28 @@
     const query=raw.trim().slice(0,400);
     if(!query){text(el.searchStatus,'Сначала введи или произнеси вопрос.');return;}
     if(!force && query===lastQuery)return;
-    lastQuery=query;clearTimeout(searchTimer);
+    lastQuery=query;clearTimeout(searchTimer);phraseOpen=false;
     if(searchController)searchController.abort();
     const id=++requestId;
     const controller=new AbortController();searchController=controller;
     const timer=setTimeout(()=>controller.abort(),15000);
     text(el.searchStatus,'Ищу: '+query);renderResults([]);
-    const url=new URL('https://ru.wikipedia.org/w/api.php');
-    url.search=new URLSearchParams({action:'query',generator:'search',gsrsearch:query,gsrnamespace:'0',gsrlimit:'4',prop:'extracts',exintro:'1',explaintext:'1',exsentences:'3',format:'json',formatversion:'2',origin:'*'});
     try{
-      const response=await fetch(url,{signal:controller.signal,credentials:'omit'});
-      if(!response.ok)throw Error('HTTP '+response.status);
-      const data=await response.json();if(data.error)throw Error(data.error.info||'API error');
+      const items=await window.QuizFacts.lookup(query,controller.signal);
       if(id!==requestId)return;
-      const pages=(data.query?.pages||[]).filter(p=>p.pageid && p.extract?.trim()).sort((a,b)=>(a.index??999)-(b.index??999));
-      const items=pages.map(p=>({title:p.title,pageid:p.pageid,extract:shorten(p.extract)}));
       renderResults(items);
-      text(el.searchStatus,items.length?'Найдено: '+items.length+'. Проверь, соответствует ли информация вопросу.':'Ничего подходящего не найдено. Попробуй короткие ключевые слова.');
+      text(el.searchStatus,items[0]?.kind==='fact'?'Найден краткий факт. Проверь источник.':items[0]?.kind==='ambiguous'?'Найдено несколько значений. Уточни контекст.':items.length?'Точный ответ не найден. Ниже возможные источники.':'Ничего подходящего не найдено. Попробуй короткие ключевые слова.');
       history.unshift({query,result:items[0]?.title||'Нет результатов'});history=history.slice(0,30);renderHistory();
-      if(items.length&&el.autoSpeak.checked && !document.hidden) say(items[0].title+'. '+items[0].extract);
+      if(items[0]?.kind==='fact'&&el.autoSpeak.checked&&!document.hidden) say(items[0].title);
     }catch(err){
       if(id!==requestId)return;
       lastQuery='';text(el.searchStatus,err.name==='AbortError'?'Время поиска истекло. Попробуй ещё раз.':'Не удалось выполнить поиск. Проверь интернет и повтори запрос.');
     }finally{clearTimeout(timer);if(id===requestId)searchController=null;}
   }
   el.search.addEventListener('click',()=>runSearch(el.question.value,true));
+  el.question.addEventListener('input',()=>{clearTimeout(searchTimer);phraseOpen=false;});
   $('clear').addEventListener('click',()=>{
-    clearTimeout(searchTimer);requestId++;searchController?.abort();searchController=null;lastQuery='';el.question.value='';text(el.interim,'');renderResults([]);text(el.searchStatus,'Пока нет результатов.');stopSpeaking();
+    clearTimeout(searchTimer);phraseOpen=false;requestId++;searchController?.abort();searchController=null;lastQuery='';el.question.value='';text(el.interim,'');renderResults([]);text(el.searchStatus,'Пока нет результатов.');stopSpeaking();
   });
   $('clearHistory').addEventListener('click',()=>{history=[];renderHistory();});
   if('serviceWorker' in navigator&&location.protocol.startsWith('http')){

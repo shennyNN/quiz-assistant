@@ -7,12 +7,13 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon-192.png">
 <title>Quiz Assistant</title>
-<link rel="stylesheet" href="./style.css?v=2">
-<script defer src="./app.js?v=2"></script>
+<link rel="stylesheet" href="./style.css?v=3">
+<script defer src="./facts.js?v=3"></script>
+<script defer src="./app.js?v=3"></script>
 </head>
 <body>
 <main>
-<header><div><p class="eyebrow">ТРЕНИРОВКА</p><h1>Quiz Assistant</h1></div><span class="version">v0.2</span></header>
+<header><div><p class="eyebrow">ТРЕНИРОВКА</p><h1>Quiz Assistant</h1></div><span class="version">v0.3</span></header>
 <section class="panel">
   <div class="section-head"><h2>Микрофон</h2><span id="micState" class="pill" data-active="false"><span class="dot"></span><span id="micLabel">Выключен</span></span></div>
   <button id="listen" class="primary">Начать распознавание</button>
@@ -24,17 +25,19 @@
   <div class="section-head"><h2><label for="question">Вопрос</label></h2><button class="text-btn" id="clear">Очистить</button></div>
   <textarea id="question" rows="3" placeholder="Произнеси вопрос или введи его вручную"></textarea>
   <p id="interim" class="small" aria-live="polite"></p>
-  <button id="search" class="primary">Найти в Википедии</button>
-  <label class="check"><input type="checkbox" id="autoSearch"> Автопоиск после распознавания фразы</label>
+  <button id="search" class="primary">Найти ответ</button>
+  <label class="check"><input type="checkbox" id="autoSearch"> Автопоиск после паузы</label>
+  <label class="setting">Пауза между вопросами <select id="pause"><option value="1000">1 секунда</option><option value="2000" selected>2 секунды</option><option value="3500">3,5 секунды</option><option value="5000">5 секунд</option></select></label>
 </section>
 <section class="panel" aria-labelledby="resultsTitle">
-  <div class="section-head"><h2 id="resultsTitle">Результаты поиска</h2><span class="version">Википедия</span></div>
+  <div class="section-head"><h2 id="resultsTitle">Ответ и источники</h2><span class="version">Wikidata / Википедия</span></div>
   <p class="small" id="searchStatus" role="status">Пока нет результатов.</p>
   <div id="results"></div>
   <div class="pair"><button id="speak" class="secondary" disabled>Озвучить</button><button id="stopVoice" class="secondary">Стоп звука</button></div>
-  <label class="check"><input type="checkbox" id="autoSpeak"> Автоматически читать первый результат</label>
+  <label class="check"><input type="checkbox" id="autoSpeak"> Автоматически озвучивать найденный факт</label>
+  <label class="setting">Скорость голоса <select id="rate"><option value="0.85">Медленно</option><option value="1.05" selected>Обычно</option><option value="1.25">Быстро</option><option value="1.45">Очень быстро</option></select></label>
   <button id="testVoice" class="text-btn">Проверить звук</button>
-  <p class="small">Это найденные сведения, а не проверенный ответ ИИ. Звук выводится на активное устройство Android.</p>
+  <p class="small">Краткие факты берутся из Wikidata. Если факт не найден, показываются статьи для самостоятельной проверки. Звук выводится на активное устройство Android.</p>
 </section>
 <section class="panel">
   <div class="section-head"><h2>История этой тренировки</h2><button id="clearHistory" class="text-btn">Очистить</button></div>

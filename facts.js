@@ -1,0 +1,123 @@
+/* Quiz Assistant: structured factual lookup, no API key. */
+(() => {
+  const WD='https://www.wikidata.org/w/api.php';
+  const WP='https://ru.wikipedia.org/w/api.php';
+  const clean=s=>String(s||'').trim().replace(/^[\s«"'„]+|[\s»"'“?.!]+$/g,'').trim();
+  const norm=s=>clean(s).toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const plans=[
+    [/^(?:какая\s+|какой\s+|как называется\s+)?столиц[ауы]\s+(?:государства\s+|страны\s+)?(.+)$/iu,'P36','Столица','entity'],
+    [/^какой город является столицей\s+(.+)$/iu,'P36','Столица','entity'],
+    [/^кто\s+(?:снял|режисс[её]р)\s+(?:фильм[а]?\s+)?(.+)$/iu,'P57','Режиссёр','entity'],
+    [/^кто\s+(?:нарисовал|написал картину|создал картину|автор картины)\s+(.+)$/iu,'P170','Создатель','entity'],
+    [/^кто\s+(?:написал|является автором|автор)\s+(?:(?:роман[а]?|повесть|повести|книг[ауи]|рассказ|произведение|стихотворение|пьесу|поэму)\s+)?(.+)$/iu,'P50','Автор','entity'],
+    [/^(?:в каком году|когда)\s+родил(?:ся|ась|ись)\s+(.+)$/iu,'P569','Дата рождения','date'],
+    [/^(?:в каком году|когда)\s+умер(?:ла|ли)?\s+(.+)$/iu,'P570','Дата смерти','date'],
+    [/^(?:в каком году|когда)\s+(?:основан[ао]?|появил(?:ся|ась)|создан[ао]?)\s+(.+)$/iu,'P571','Основание','date'],
+    [/^(?:в каком году|когда)\s+(?:вышел|вышла|вышло|опубликован[ао]?)\s+(?:(?:фильм|книга|роман|альбом)\s+)?(.+)$/iu,'P577','Дата публикации','date'],
+    [/^в какой стране (?:находится|расположен[ао]?)\s+(.+)$/iu,'P17','Страна','entity'],
+    [/^кто\s+(?:основал|основатель)\s+(?:компани[юи]\s+)?(.+)$/iu,'P112','Основатель','entity'],
+    [/^(?:какая|какая официальная|какая государственная)\s+валюта\s+(?:в\s+)?(.+)$/iu,'P38','Валюта','entity'],
+    [/^кто\s+(?:исполняет|по[её]т)\s+(?:песню\s+)?(.+)$/iu,'P175','Исполнитель','entity'],
+    [/^какая\s+самая\s+большая\s+планета(?:\s+(?:в\s+солнечной\s+системе|солнечной\s+системы))?$/iu,null,'Планета','fixed','Юпитер','Q319'],
+    [/^какая\s+самая\s+маленькая\s+планета(?:\s+(?:в\s+солнечной\s+системе|солнечной\s+системы))?$/iu,null,'Планета','fixed','Меркурий','Q308']
+  ];
+  function parse(q){
+    const original=clean(q).replace(/^вопрос\s+\d+\s*[:.]?\s*/iu,'');
+    for(const [re,property,label,type,fixed,id] of plans){
+      const m=original.match(re);
+      if(m)return {subject:clean(m[1]||fixed),property,label,type,year:/^в каком году/iu.test(original),fixed,id};
+    }
+    return null;
+  }
+  function variants(subject){
+    const s=clean(subject), out=[s];
+    // Try common Russian genitive endings; exact match is still required below.
+    const add=v=>{if(v&&!out.includes(v))out.push(v);};
+    if(/ии$/iu.test(s)){add(s.replace(/ии$/iu,'ия'));add(s.replace(/ии$/iu,'ий'));}
+    if(/ии$/iu.test(s)===false&&/ы$/iu.test(s))add(s.replace(/ы$/iu,'а'));
+    if(/и$/iu.test(s))add(s.replace(/и$/iu,'ь'));
+    if(/е$/iu.test(s)){add(s.replace(/е$/iu,'а'));add(s.replace(/е$/iu,'я'));}
+    if(/а$/iu.test(s)){add(s.replace(/а$/iu,''));add(s.replace(/а$/iu,'о'));}
+    if(/у$/iu.test(s))add(s.replace(/у$/iu,'а'));
+    if(/ю$/iu.test(s))add(s.replace(/ю$/iu,'я'));
+    return out.slice(0,4);
+  }
+  async function api(endpoint,params,signal){
+    const url=new URL(endpoint);url.search=new URLSearchParams({...params,format:'json',origin:'*'});
+    const response=await fetch(url,{signal,credentials:'omit'});
+    if(!response.ok)throw Error('HTTP '+response.status);
+    const data=await response.json();if(data.error)throw Error(data.error.code||'API error');
+    return data;
+  }
+  function exactCandidates(results,terms){
+    const expected=new Set(terms.map(norm));
+    return results.filter(r=>/^Q\d+$/.test(r.id)&&[r.label,r.match?.text,...(r.aliases||[])].some(a=>expected.has(norm(a))));
+  }
+  function values(claims){
+    const valid=(claims||[]).filter(c=>c.rank!=='deprecated'&&c.mainsnak?.snaktype==='value'&&c.mainsnak.datavalue);
+    const preferred=valid.filter(c=>c.rank==='preferred');
+    return (preferred.length?preferred:valid).map(c=>c.mainsnak.datavalue.value);
+  }
+  function dateValue(v,yearOnly){
+    if(!v||v.precision<9)return '';
+    const m=/^([+-])(\d+)-(\d\d)-(\d\d)T/.exec(v.time||'');if(!m)return '';
+    const year=String(Number(m[2]));
+    if(m[1]==='-')return year+' до н. э.';
+    if(yearOnly||v.precision===9)return year;
+    const months=['','января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+    if(v.precision===10)return (months[Number(m[3])]||'')+' '+year;
+    return Number(m[4])+' '+(months[Number(m[3])]||'')+' '+year;
+  }
+  async function structured(plan,signal){
+    if(!plan)return null;
+    if(plan.type==='fixed')return {title:plan.fixed,extract:'Справочный факт о планетах Солнечной системы.',url:'https://ru.wikipedia.org/wiki/'+encodeURIComponent(plan.fixed+(plan.fixed==='Меркурий'?'_(планета)':'')),source:'Справочный факт · Википедия',kind:'fact'};
+    const terms=variants(plan.subject);
+    let matches=[];
+    // Sequential fallback keeps public API request count small.
+    for(const term of terms){
+      const data=await api(WD,{action:'wbsearchentities',search:term,language:'ru',uselang:'ru',type:'item',limit:'8'},signal);
+      matches=exactCandidates(data.search||[],terms);
+      if(matches.length)break;
+    }
+    if(!matches.length)return null;
+    const ids=[...new Set(matches.map(m=>m.id))].slice(0,8);
+    const data=await api(WD,{action:'wbgetentities',ids:ids.join('|'),props:'claims|labels',languages:'ru|en'},signal);
+    const possible=ids.map(id=>({id,entity:data.entities?.[id],vals:values(data.entities?.[id]?.claims?.[plan.property])})).filter(x=>x.vals.length);
+    // Never choose between homonyms that both have plausible facts.
+    if(possible.length!==1)return null;
+    const item=possible[0];
+    let answers;
+    if(plan.type==='date')answers=item.vals.map(v=>dateValue(v,plan.year)).filter(Boolean);
+    else{
+      const answerIds=[...new Set(item.vals.map(v=>v?.id).filter(v=>/^Q\d+$/.test(v||'')))];
+      if(!answerIds.length||answerIds.length>5)return null;
+      const answerData=await api(WD,{action:'wbgetentities',ids:answerIds.join('|'),props:'labels',languages:'ru|en'},signal);
+      answers=answerIds.map(id=>answerData.entities?.[id]?.labels?.ru?.value||answerData.entities?.[id]?.labels?.en?.value).filter(Boolean);
+      if(answers.length!==answerIds.length)return null;
+    }
+    answers=[...new Set(answers)];
+    if(!answers.length||answers.length>5)return null;
+    const subject=item.entity?.labels?.ru?.value||item.entity?.labels?.en?.value||plan.subject;
+    return {title:answers.join('; '),extract:plan.label+' — '+subject+'.'+(answers.length>1?' В базе несколько значений; проверь контекст.':''),url:'https://www.wikidata.org/wiki/'+item.id+'#'+plan.property,source:'Wikidata',kind:answers.length===1?'fact':'ambiguous'};
+  }
+  function keywords(q){
+    return clean(q).replace(/^(?:в каком году|в какой стране|как называется|кто|что|какая|какой|какое|какие|сколько|где|когда)\s+/iu,'').replace(/\b(?:пожалуйста)\b/giu,'').trim()||q;
+  }
+  async function wiki(query,plan,signal){
+    const term=plan?.subject||keywords(query);
+    const data=await api(WP,{action:'query',generator:'search',gsrsearch:term,gsrnamespace:'0',gsrlimit:'4',prop:'extracts',exintro:'1',explaintext:'1',exsentences:'3',formatversion:'2'},signal);
+    const pages=(data.query?.pages||[]).filter(p=>p.pageid&&p.extract?.trim()).sort((a,b)=>(a.index??999)-(b.index??999));
+    return pages.map(p=>({title:p.title,extract:p.extract,url:'https://ru.wikipedia.org/?curid='+p.pageid,source:'Википедия · возможный источник',kind:'article'}));
+  }
+  async function lookup(query,signal){
+    const plan=parse(query);
+    let item=null;
+    try{item=await structured(plan,signal);}catch(e){if(signal.aborted)throw e;}
+    if(item)return [item];
+    return wiki(query,plan,signal);
+  }
+  // Also export for deterministic unit tests under Node.
+  const engine={parse,variants,dateValue,lookup,exactCandidates,keywords};
+  if(typeof module!=='undefined'&&module.exports)module.exports=engine;
+  else window.QuizFacts=engine;
+})();
