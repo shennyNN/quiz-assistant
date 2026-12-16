@@ -1,0 +1,14 @@
+{
+  "name": "Quiz Assistant",
+  "short_name": "Quiz Assist",
+  "description": "Распознавание речи и озвучивание текста для тренировок",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101827",
+  "theme_color": "#172033",
+  "lang": "ru",
+  "icons": [
+    {"src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}
+  ]
+}

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#172033">
+  <meta name="description" content="Quiz Assistant — распознавание речи и озвучивание текста для тренировок.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <title>Quiz Assistant</title>
+  <style>
+    :root { color-scheme: dark; --bg:#101827; --panel:#1b273a; --muted:#a9b5c8; --accent:#8bd5a8; --line:#334158; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; background:linear-gradient(160deg,#172238,#101827 55%); color:#f4f7fb; font:16px/1.45 system-ui,-apple-system,Segoe UI,sans-serif; }
+    main { width:min(100% - 28px,620px); margin:0 auto; padding:24px 0 calc(32px + env(safe-area-inset-bottom)); }
+    header { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:22px; }
+    h1 { margin:0; font-size:25px; letter-spacing:-.5px; }
+    .tag { font-size:12px; color:var(--accent); border:1px solid #47745b; padding:5px 9px; border-radius:999px; }
+    .sub { color:var(--muted); margin:6px 0 0; font-size:14px; }
+    .card { background:rgba(27,39,58,.94); border:1px solid var(--line); border-radius:18px; padding:18px; margin:14px 0; box-shadow:0 12px 30px #0002; }
+    .card h2 { font-size:16px; margin:0 0 12px; }
+    button { border:0; border-radius:13px; padding:14px 16px; font:600 15px system-ui; cursor:pointer; }
+    button:disabled { opacity:.45; cursor:not-allowed; }
+    .primary { width:100%; background:var(--accent); color:#102018; min-height:54px; }
+    .secondary { background:#2b3a52; color:#f4f7fb; }
+    .row { display:flex; gap:10px; }
+    .row > * { flex:1; }
+    textarea { display:block; width:100%; min-height:128px; resize:vertical; border:1px solid var(--line); border-radius:13px; padding:13px; background:#111c2c; color:#f4f7fb; font:15px/1.5 system-ui; outline:none; }
+    textarea:focus { border-color:var(--accent); }
+    .status { color:var(--muted); font-size:13px; min-height:20px; margin-top:10px; }
+    .hint { color:var(--muted); font-size:12px; margin:10px 0 0; }
+    .notice { border-left:3px solid #e3bd70; padding:10px 12px; background:#302b20; color:#f3dfb7; border-radius:8px; font-size:13px; }
+    .small { font-size:12px; color:var(--muted); }
+    @media (prefers-reduced-motion:no-preference) { button { transition:transform .12s,filter .12s; } button:active { transform:scale(.985); } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Quiz Assistant</h1>
+      <p class="sub">Распознавание речи · текст · озвучивание</p>
+    </div>
+    <span class="tag">БЕТА 0.1</span>
+  </header>
+
+  <section class="card">
+    <h2>1. Распознавание речи</h2>
+    <button class="primary" id="listenBtn">🎙 Начать распознавание</button>
+    <div class="status" id="status" role="status" aria-live="polite">Готово. Нажми кнопку и разреши доступ к микрофону.</div>
+    <p class="hint">Распознавание запускается только по нажатию. Для первой версии используй Chrome на Android и разреши микрофон.</p>
+  </section>
+
+  <section class="card">
+    <h2>2. Распознанный текст</h2>
+    <textarea id="question" placeholder="Здесь появится распознанный текст. Его можно исправить вручную..."></textarea>
+    <div class="row" style="margin-top:10px">
+      <button class="secondary" id="clearBtn">Очистить</button>
+      <button class="secondary" id="copyBtn">Копировать</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>3. Озвучивание текста</h2>
+    <button class="primary" id="speakBtn">🔊 Озвучить текст</button>
+    <div class="row" style="margin-top:10px">
+      <button class="secondary" id="stopBtn">Остановить</button>
+      <button class="secondary" id="testBtn">Проверить звук</button>
+    </div>
+    <p class="hint">Громкость и вывод на Bluetooth-наушники регулируются настройками Android.</p>
+  </section>
+
+  <div class="notice">
+    Это первая тестовая версия: она распознаёт речь и озвучивает текст, но пока не выполняет интернет-поиск и не генерирует ответы с помощью ИИ.
+  </div>
+  <p class="small" style="text-align:center;margin-top:18px">Микрофон не работает в фоновом режиме. Используй приложение открыто и только там, где запись/подсказки разрешены.</p>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
