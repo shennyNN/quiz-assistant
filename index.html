@@ -7,13 +7,13 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon-192.png">
 <title>Quiz Assistant</title>
-<link rel="stylesheet" href="./style.css?v=31">
-<script defer src="./facts.js?v=31"></script>
-<script defer src="./app.js?v=31"></script>
+<link rel="stylesheet" href="./style.css?v=32">
+<script defer src="./facts.js?v=32"></script>
+<script defer src="./app.js?v=32"></script>
 </head>
 <body>
 <main>
-<header><div><p class="eyebrow">ТРЕНИРОВКА</p><h1>Quiz Assistant</h1></div><span class="version">v0.3.1</span></header>
+<header><div><p class="eyebrow">ТРЕНИРОВКА</p><h1>Quiz Assistant</h1></div><span class="version">v0.3.2</span></header>
 <section class="panel">
   <div class="section-head"><h2>Микрофон</h2><span id="micState" class="pill" data-active="false"><span class="dot"></span><span id="micLabel">Выключен</span></span></div>
   <button id="listen" class="primary">Начать распознавание</button>
@@ -34,7 +34,7 @@
   <p class="small" id="searchStatus" role="status">Пока нет результатов.</p>
   <div id="results"></div>
   <div class="pair"><button id="speak" class="secondary" disabled>Озвучить</button><button id="stopVoice" class="secondary">Стоп звука</button></div>
-  <label class="check"><input type="checkbox" id="autoSpeak"> Автоматически озвучивать найденный факт</label>
+  <label class="check"><input type="checkbox" id="autoSpeak"> Автоматически озвучивать факты и варианты</label>
   <label class="setting">Скорость голоса <select id="rate"><option value="0.85">Медленно</option><option value="1.05" selected>Обычно</option><option value="1.25">Быстро</option><option value="1.45">Очень быстро</option></select></label>
   <button id="testVoice" class="text-btn">Проверить звук</button>
   <p class="small">Краткие факты берутся из Wikidata. Если факт не найден, показываются статьи для самостоятельной проверки. Звук выводится на активное устройство Android.</p>

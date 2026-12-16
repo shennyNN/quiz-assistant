@@ -31,7 +31,8 @@
           const match=subject.match(/\s*[(,]?\s*((?:18|19|20)\d{2})\s*(?:года|год|г\.?)?\s*\)?$/iu);
           if(match){releaseYear=match[1];subject=clean(subject.slice(0,match.index));}
         }
-        return {subject,property,label,type,year:/^в каком году/iu.test(original),fixed,id,releaseYear};
+        const novel=property==='P50'&&/роман[а]?\s+/iu.test(original);
+        return {subject,property,label,type,novel,year:/^в каком году/iu.test(original),fixed,id,releaseYear};
       }
     }
     return null;
@@ -105,21 +106,31 @@
     const current=['P36','P17','P38'].includes(plan.property);
     let possible=[];
     // Exact article and redirects identify the ordinary current country or city.
-    if(current){
+    if(current||plan.novel){
       try{possible=await getPossible(await canonicalIds(terms,signal),plan,signal);}catch(e){if(signal.aborted)throw e;}
+      if(plan.novel)possible=possible.filter(x=>/роман/iu.test(x.entity?.descriptions?.ru?.value||'')||values(x.entity?.claims?.P31).some(v=>v?.id==='Q8261'));
     }
     if(!possible.length){
-      let matches=[];
-      for(const term of terms){
-        const data=await api(WD,{action:'wbsearchentities',search:term,language:'ru',uselang:'ru',type:'item',limit:'12'},signal);
-        matches=exactCandidates(data.search||[],terms);
-        if(matches.length)break;
+      const searchTerm=async term=>{
+        const data=await api(WD,{action:'wbsearchentities',search:term,language:'ru',uselang:'ru',type:'item',limit:'10'},signal);
+        return exactCandidates(data.search||[],terms);
+      };
+      let matches=await searchTerm(terms[0]);
+      // Only after the original spelling fails, try the few grammatical variants together.
+      if(!matches.length&&terms.length>1){
+        const alternatives=await Promise.allSettled(terms.slice(1).map(searchTerm));
+        if(signal.aborted)throw new DOMException('Aborted','AbortError');
+        matches=alternatives.filter(x=>x.status==='fulfilled').flatMap(x=>x.value);
       }
       let ids=matches.map(m=>m.id);
-      if(plan.property==='P57'){
-        try{ids=[...new Set([...ids,...await filmIds(plan.subject,signal)])];}catch(e){if(signal.aborted)throw e;}
-      }
       possible=await getPossible(ids,plan,signal);
+      if(plan.property==='P57'&&!possible.length){
+        try{possible=await getPossible(await filmIds(plan.subject,signal),plan,signal);}catch(e){if(signal.aborted)throw e;}
+      }
+      if(plan.novel){
+        const novels=possible.filter(x=>/роман/iu.test(x.entity?.descriptions?.ru?.value||'')||values(x.entity?.claims?.P31).some(v=>v?.id==='Q8261'));
+        if(novels.length)possible=novels;
+      }
     }
     if(!possible.length)return [];
     const answerIds=[...new Set(possible.flatMap(x=>x.vals.map(v=>v?.id).filter(v=>/^Q\d+$/.test(v||''))))];
@@ -139,7 +150,7 @@
       const subject=item.entity?.labels?.ru?.value||item.entity?.labels?.en?.value||plan.subject;
       const description=item.entity?.descriptions?.ru?.value||item.entity?.descriptions?.en?.value||'';
       const details=plan.property==='P57'&&item.years.length?item.years.slice(0,3).join(', ')+' г.':description;
-      results.push({title:answers.join('; '),extract:plan.label+' — '+subject+(details?' ('+details+')':'')+'.',url:'https://www.wikidata.org/wiki/'+item.id+'#'+plan.property,source:'Wikidata',kind:possible.length===1&&answers.length===1?'fact':'ambiguous'});
+      results.push({voice:(details?details+': ':'')+answers.join('; '),title:answers.join('; '),extract:plan.label+' — '+subject+(details?' ('+details+')':'')+'.',url:'https://www.wikidata.org/wiki/'+item.id+'#'+plan.property,source:'Wikidata',kind:possible.length===1&&answers.length===1?'fact':'ambiguous'});
     }
     // Multiple historical or same-named objects with the same fact are harmless.
     if(results.length>1&&results.every(r=>norm(r.title)===norm(results[0].title))){results[0].kind='fact';return [results[0]];}
@@ -154,12 +165,17 @@
     const pages=(data.query?.pages||[]).filter(p=>p.pageid&&p.extract?.trim()).sort((a,b)=>(a.index??999)-(b.index??999));
     return pages.map(p=>({title:p.title,extract:p.extract,url:'https://ru.wikipedia.org/?curid='+p.pageid,source:'Википедия · возможный источник',kind:'article'}));
   }
+  const recent=new Map();
   async function lookup(query,signal){
+    const key=norm(query);
+    const cached=recent.get(key);
+    if(cached&&Date.now()-cached.at<300000)return cached.items;
     const plan=parse(query);
     let items=[];
     try{items=await structured(plan,signal);}catch(e){if(signal.aborted)throw e;}
-    if(items.length)return items;
-    return wiki(query,plan,signal);
+    if(!items.length)items=await wiki(query,plan,signal);
+    if(items.length){recent.set(key,{at:Date.now(),items});if(recent.size>30)recent.delete(recent.keys().next().value);}
+    return items;
   }
   // Also export for deterministic unit tests under Node.
   const engine={parse,variants,dateValue,lookup,exactCandidates,keywords};

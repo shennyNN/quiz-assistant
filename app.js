@@ -98,7 +98,12 @@
   }
   $('stopVoice').addEventListener('click',stopSpeaking);
   $('testVoice').addEventListener('click',()=>say('Проверка звука. Quiz Assistant.'));
-  el.speak.addEventListener('click',()=>{if(currentResults.length)say(currentResults[0].kind==='fact'?currentResults[0].title:currentResults[0].title+'. '+currentResults[0].extract);});
+  function spokenResults(items){
+    if(!items.length||items[0].kind==='article')return 'Точный ответ не найден. Проверь источники на экране.';
+    if(items[0].kind==='fact')return items[0].title;
+    return 'Есть несколько вариантов. '+items.slice(0,3).map(item=>item.voice||item.extract+' '+item.title).join('. ')+(items.length>3?'. Остальные варианты на экране.':'');
+  }
+  el.speak.addEventListener('click',()=>{if(currentResults.length)say(spokenResults(currentResults));});
   if(!voiceSupported){el.autoSpeak.disabled=true;$('testVoice').disabled=true;$('stopVoice').disabled=true;}
   function shorten(value,max=390){const s=(value||'').trim().replace(/\s+/g,' ');if(s.length<=max)return s;const cut=s.lastIndexOf(' ',max);return s.slice(0,cut>max/2?cut:max)+'…';}
   function renderResults(items){
@@ -128,6 +133,7 @@
     lastQuery=query;clearTimeout(searchTimer);phraseOpen=false;
     if(searchController)searchController.abort();
     const id=++requestId;
+    const started=Date.now();
     const controller=new AbortController();searchController=controller;
     const timer=setTimeout(()=>controller.abort(),20000);
     text(el.searchStatus,'Ищу: '+query);renderResults([]);
@@ -135,9 +141,10 @@
       const items=await window.QuizFacts.lookup(query,controller.signal);
       if(id!==requestId)return;
       renderResults(items);
-      text(el.searchStatus,items[0]?.kind==='fact'?'Найден краткий факт. Проверь источник.':items[0]?.kind==='ambiguous'?'Есть несколько вариантов. Проверь названия и год или уточни вопрос.':items.length?'Точный ответ не найден. Ниже возможные источники.':'Ничего подходящего не найдено. Попробуй короткие ключевые слова.');
+      const elapsed=((Date.now()-started)/1000).toFixed(1).replace('.',',');
+      text(el.searchStatus,(items[0]?.kind==='fact'?'Найден краткий факт. Проверь источник.':items[0]?.kind==='ambiguous'?'Есть несколько вариантов. Проверь названия и год или уточни вопрос.':items.length?'Точный ответ не найден. Ниже возможные источники.':'Ничего подходящего не найдено. Попробуй короткие ключевые слова.')+' Поиск: '+elapsed+' с.');
       history.unshift({query,result:items[0]?.title||'Нет результатов'});history=history.slice(0,30);renderHistory();
-      if(items[0]?.kind==='fact'&&el.autoSpeak.checked&&!document.hidden) say(items[0].title);
+      if(el.autoSpeak.checked&&!document.hidden) say(spokenResults(items));
     }catch(err){
       if(id!==requestId)return;
       lastQuery='';text(el.searchStatus,err.name==='AbortError'?'Время поиска истекло. Попробуй ещё раз.':'Не удалось выполнить поиск. Проверь интернет и повтори запрос.');
