@@ -25,7 +25,14 @@
     const original=clean(q).replace(/^вопрос\s+\d+\s*[:.]?\s*/iu,'');
     for(const [re,property,label,type,fixed,id] of plans){
       const m=original.match(re);
-      if(m)return {subject:clean(m[1]||fixed),property,label,type,year:/^в каком году/iu.test(original),fixed,id};
+      if(m){
+        let subject=clean(m[1]||fixed),releaseYear=null;
+        if(property==='P57'){
+          const match=subject.match(/\s*[(,]?\s*((?:18|19|20)\d{2})\s*(?:года|год|г\.?)?\s*\)?$/iu);
+          if(match){releaseYear=match[1];subject=clean(subject.slice(0,match.index));}
+        }
+        return {subject,property,label,type,year:/^в каком году/iu.test(original),fixed,id,releaseYear};
+      }
     }
     return null;
   }
@@ -53,8 +60,8 @@
     const expected=new Set(terms.map(norm));
     return results.filter(r=>/^Q\d+$/.test(r.id)&&[r.label,r.match?.text,...(r.aliases||[])].some(a=>expected.has(norm(a))));
   }
-  function values(claims){
-    const valid=(claims||[]).filter(c=>c.rank!=='deprecated'&&c.mainsnak?.snaktype==='value'&&c.mainsnak.datavalue);
+  function values(claims,current=false){
+    const valid=(claims||[]).filter(c=>c.rank!=='deprecated'&&c.mainsnak?.snaktype==='value'&&c.mainsnak.datavalue&&(!current||!c.qualifiers?.P582?.length));
     const preferred=valid.filter(c=>c.rank==='preferred');
     return (preferred.length?preferred:valid).map(c=>c.mainsnak.datavalue.value);
   }
@@ -68,37 +75,75 @@
     if(v.precision===10)return (months[Number(m[3])]||'')+' '+year;
     return Number(m[4])+' '+(months[Number(m[3])]||'')+' '+year;
   }
+  async function canonicalIds(terms,signal){
+    const data=await api(WP,{action:'query',titles:terms.join('|'),redirects:'1',prop:'pageprops',ppprop:'wikibase_item|disambiguation',formatversion:'2'},signal);
+    const pages=data.query?.pages||[];
+    return [...new Set(pages.filter(p=>!p.missing&&p.pageprops&&!Object.hasOwn(p.pageprops,'disambiguation')&&/^Q\d+$/.test(p.pageprops.wikibase_item||'')).map(p=>p.pageprops.wikibase_item))];
+  }
+  async function filmIds(subject,signal){
+    const data=await api(WP,{action:'query',generator:'search',gsrsearch:'"'+subject.replace(/"/g,'')+'" фильм',gsrnamespace:'0',gsrlimit:'10',prop:'pageprops',ppprop:'wikibase_item|disambiguation',formatversion:'2'},signal);
+    return (data.query?.pages||[]).filter(p=>{
+      if(!p.pageprops||Object.hasOwn(p.pageprops,'disambiguation'))return false;
+      const base=norm(p.title.replace(/\s*\(.*\)$/u,''));
+      return base===norm(subject)&&/^Q\d+$/.test(p.pageprops.wikibase_item||'');
+    }).map(p=>p.pageprops.wikibase_item);
+  }
+  async function getPossible(ids,plan,signal){
+    if(!ids.length)return [];
+    const data=await api(WD,{action:'wbgetentities',ids:[...new Set(ids)].slice(0,16).join('|'),props:'claims|labels|descriptions',languages:'ru|en'},signal);
+    const current=['P36','P17','P38'].includes(plan.property);
+    return [...new Set(ids)].slice(0,16).map(id=>{
+      const entity=data.entities?.[id];
+      const years=values(entity?.claims?.P577).map(v=>dateValue(v,true)).filter(Boolean);
+      return {id,entity,years,vals:values(entity?.claims?.[plan.property],current)};
+    }).filter(x=>x.vals.length&&(!plan.releaseYear||x.years.includes(plan.releaseYear)));
+  }
   async function structured(plan,signal){
-    if(!plan)return null;
-    if(plan.type==='fixed')return {title:plan.fixed,extract:'Справочный факт о планетах Солнечной системы.',url:'https://ru.wikipedia.org/wiki/'+encodeURIComponent(plan.fixed+(plan.fixed==='Меркурий'?'_(планета)':'')),source:'Справочный факт · Википедия',kind:'fact'};
+    if(!plan)return [];
+    if(plan.type==='fixed')return [{title:plan.fixed,extract:'Справочный факт о планетах Солнечной системы.',url:'https://ru.wikipedia.org/wiki/'+encodeURIComponent(plan.fixed+(plan.fixed==='Меркурий'?'_(планета)':'')),source:'Справочный факт · Википедия',kind:'fact'}];
     const terms=variants(plan.subject);
-    let matches=[];
-    // Sequential fallback keeps public API request count small.
-    for(const term of terms){
-      const data=await api(WD,{action:'wbsearchentities',search:term,language:'ru',uselang:'ru',type:'item',limit:'8'},signal);
-      matches=exactCandidates(data.search||[],terms);
-      if(matches.length)break;
+    const current=['P36','P17','P38'].includes(plan.property);
+    let possible=[];
+    // Exact article and redirects identify the ordinary current country or city.
+    if(current){
+      try{possible=await getPossible(await canonicalIds(terms,signal),plan,signal);}catch(e){if(signal.aborted)throw e;}
     }
-    if(!matches.length)return null;
-    const ids=[...new Set(matches.map(m=>m.id))].slice(0,8);
-    const data=await api(WD,{action:'wbgetentities',ids:ids.join('|'),props:'claims|labels',languages:'ru|en'},signal);
-    const possible=ids.map(id=>({id,entity:data.entities?.[id],vals:values(data.entities?.[id]?.claims?.[plan.property])})).filter(x=>x.vals.length);
-    // Never choose between homonyms that both have plausible facts.
-    if(possible.length!==1)return null;
-    const item=possible[0];
-    let answers;
-    if(plan.type==='date')answers=item.vals.map(v=>dateValue(v,plan.year)).filter(Boolean);
-    else{
-      const answerIds=[...new Set(item.vals.map(v=>v?.id).filter(v=>/^Q\d+$/.test(v||'')))];
-      if(!answerIds.length||answerIds.length>5)return null;
-      const answerData=await api(WD,{action:'wbgetentities',ids:answerIds.join('|'),props:'labels',languages:'ru|en'},signal);
-      answers=answerIds.map(id=>answerData.entities?.[id]?.labels?.ru?.value||answerData.entities?.[id]?.labels?.en?.value).filter(Boolean);
-      if(answers.length!==answerIds.length)return null;
+    if(!possible.length){
+      let matches=[];
+      for(const term of terms){
+        const data=await api(WD,{action:'wbsearchentities',search:term,language:'ru',uselang:'ru',type:'item',limit:'12'},signal);
+        matches=exactCandidates(data.search||[],terms);
+        if(matches.length)break;
+      }
+      let ids=matches.map(m=>m.id);
+      if(plan.property==='P57'){
+        try{ids=[...new Set([...ids,...await filmIds(plan.subject,signal)])];}catch(e){if(signal.aborted)throw e;}
+      }
+      possible=await getPossible(ids,plan,signal);
     }
-    answers=[...new Set(answers)];
-    if(!answers.length||answers.length>5)return null;
-    const subject=item.entity?.labels?.ru?.value||item.entity?.labels?.en?.value||plan.subject;
-    return {title:answers.join('; '),extract:plan.label+' — '+subject+'.'+(answers.length>1?' В базе несколько значений; проверь контекст.':''),url:'https://www.wikidata.org/wiki/'+item.id+'#'+plan.property,source:'Wikidata',kind:answers.length===1?'fact':'ambiguous'};
+    if(!possible.length)return [];
+    const answerIds=[...new Set(possible.flatMap(x=>x.vals.map(v=>v?.id).filter(v=>/^Q\d+$/.test(v||''))))];
+    const allLabels=plan.type==='date'||!answerIds.length?{}:(await api(WD,{action:'wbgetentities',ids:answerIds.slice(0,50).join('|'),props:'labels',languages:'ru|en'},signal)).entities||{};
+    const results=[];
+    for(const item of possible){
+      let answers;
+      if(plan.type==='date')answers=item.vals.map(v=>dateValue(v,plan.year)).filter(Boolean);
+      else{
+        const ids=[...new Set(item.vals.map(v=>v?.id).filter(v=>/^Q\d+$/.test(v||'')))];
+        if(!ids.length||ids.length>5)continue;
+        answers=ids.map(id=>allLabels[id]?.labels?.ru?.value||allLabels[id]?.labels?.en?.value).filter(Boolean);
+        if(answers.length!==ids.length)continue;
+      }
+      answers=[...new Set(answers)];
+      if(!answers.length||answers.length>5)continue;
+      const subject=item.entity?.labels?.ru?.value||item.entity?.labels?.en?.value||plan.subject;
+      const description=item.entity?.descriptions?.ru?.value||item.entity?.descriptions?.en?.value||'';
+      const details=plan.property==='P57'&&item.years.length?item.years.slice(0,3).join(', ')+' г.':description;
+      results.push({title:answers.join('; '),extract:plan.label+' — '+subject+(details?' ('+details+')':'')+'.',url:'https://www.wikidata.org/wiki/'+item.id+'#'+plan.property,source:'Wikidata',kind:possible.length===1&&answers.length===1?'fact':'ambiguous'});
+    }
+    // Multiple historical or same-named objects with the same fact are harmless.
+    if(results.length>1&&results.every(r=>norm(r.title)===norm(results[0].title))){results[0].kind='fact';return [results[0]];}
+    return results.slice(0,6);
   }
   function keywords(q){
     return clean(q).replace(/^(?:в каком году|в какой стране|как называется|кто|что|какая|какой|какое|какие|сколько|где|когда)\s+/iu,'').replace(/\b(?:пожалуйста)\b/giu,'').trim()||q;
@@ -111,9 +156,9 @@
   }
   async function lookup(query,signal){
     const plan=parse(query);
-    let item=null;
-    try{item=await structured(plan,signal);}catch(e){if(signal.aborted)throw e;}
-    if(item)return [item];
+    let items=[];
+    try{items=await structured(plan,signal);}catch(e){if(signal.aborted)throw e;}
+    if(items.length)return items;
     return wiki(query,plan,signal);
   }
   // Also export for deterministic unit tests under Node.

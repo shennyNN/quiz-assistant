@@ -129,13 +129,13 @@
     if(searchController)searchController.abort();
     const id=++requestId;
     const controller=new AbortController();searchController=controller;
-    const timer=setTimeout(()=>controller.abort(),15000);
+    const timer=setTimeout(()=>controller.abort(),20000);
     text(el.searchStatus,'Ищу: '+query);renderResults([]);
     try{
       const items=await window.QuizFacts.lookup(query,controller.signal);
       if(id!==requestId)return;
       renderResults(items);
-      text(el.searchStatus,items[0]?.kind==='fact'?'Найден краткий факт. Проверь источник.':items[0]?.kind==='ambiguous'?'Найдено несколько значений. Уточни контекст.':items.length?'Точный ответ не найден. Ниже возможные источники.':'Ничего подходящего не найдено. Попробуй короткие ключевые слова.');
+      text(el.searchStatus,items[0]?.kind==='fact'?'Найден краткий факт. Проверь источник.':items[0]?.kind==='ambiguous'?'Есть несколько вариантов. Проверь названия и год или уточни вопрос.':items.length?'Точный ответ не найден. Ниже возможные источники.':'Ничего подходящего не найдено. Попробуй короткие ключевые слова.');
       history.unshift({query,result:items[0]?.title||'Нет результатов'});history=history.slice(0,30);renderHistory();
       if(items[0]?.kind==='fact'&&el.autoSpeak.checked&&!document.hidden) say(items[0].title);
     }catch(err){
