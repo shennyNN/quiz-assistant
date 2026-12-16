@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#142538"><title>Quiz Assistant — тест 6</title><style>
+:root{color-scheme:dark;--bg:#101c2a;--panel:#192b3d;--line:#344b60;--fg:#eaf1f8;--sub:#abc0d0;--accent:#a7e8d2;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#172e42 0%,var(--bg) 62%);color:var(--fg)}main{width:min(100% - 32px,620px);margin:auto;padding:28px 0 32px}
+h1{font-size:29px;letter-spacing:-.9px;line-height:1.13;margin:6px 0 10px}h2{font-size:17px;margin:0 0 12px}.small{color:var(--sub);font-size:13px;line-height:1.55}.kicker{color:var(--accent);font-size:12px;letter-spacing:.08em;font-weight:650}.panel{padding:18px;border:1px solid var(--line);border-radius:18px;background:var(--panel);margin:14px 0}.row{display:flex;gap:8px;align-items:center;justify-content:space-between}.row button{flex:1}
+button,select{font:inherit}button{border:none;border-radius:12px;min-height:48px;padding:12px 14px;font-weight:650;cursor:pointer;background:var(--accent);color:#112c28;width:100%;margin-top:8px}button:disabled{opacity:.42;cursor:not-allowed}.secondary{background:#30465b;color:var(--fg)}
+button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+select{background:#112030;border:1px solid var(--line);color:var(--fg);padding:12px;border-radius:10px;width:100%}.status{background:#112030;border-radius:10px;padding:12px;color:var(--sub);white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.5;margin:12px 0}progress{width:100%;height:9px;accent-color:var(--accent);display:block}.hidden{display:none!important}.answer{font-size:23px;font-weight:650;color:var(--accent);line-height:1.35;overflow-wrap:anywhere;white-space:pre-wrap;margin:12px 0}.metrics{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.metric{border:1px solid var(--line);border-radius:11px;padding:10px}.metric strong{display:block;font-size:21px;font-variant-numeric:tabular-nums}a{color:var(--accent)}.history{display:grid;gap:8px}.result{border-top:1px solid var(--line);padding:10px 0}.result:first-child{border-top:0}.result strong{display:block;margin:4px 0;overflow-wrap:anywhere}.warn{color:#f5d490}
+</style></head>
+<body><main><header><div class="kicker">QUIZ ASSISTANT · ТЕСТ 6</div><h1>Улучшенный поиск коротких текстов</h1><p class="small">XLM-RoBERTa distilled — многоязычная модель поиска ответа внутри текста. Не генерирует предложения, а выбирает фрагмент.</p></header>
+<section class="panel"><h2>1. Загрузка модели</h2><p class="small">Используется прежняя модель (около 279 МБ весов). Если кэш сохранён, повторная загрузка не понадобится. Используй Wi-Fi. Тест использует WebAssembly (CPU); предыдущие модели лучше выгрузить из памяти. При заметном нагреве останови тест.</p><button id="load">Загрузить QA-модель</button><progress id="progress" max="1" value="0" aria-label="Прогресс"></progress><pre class="status" id="loadStatus" role="status">Готова к загрузке.</pre><button id="unload" class="secondary hidden">Выгрузить модель</button></section>
+<section class="panel"><h2>2. Тестовые вопросы</h2><label class="small" for="mode">Источник текста</label><select id="mode"><option value="local">Готовый текст (сравнение с Qwen)</option><option value="web">Интернет: Википедия</option></select><p class="small" id="modeInfo"></p><label class="small" for="question">Вопрос</label><select id="question"></select><details style="margin-top:12px"><summary class="small">Тексты, предоставленные модели</summary><div id="context" class="status"></div></details><button id="ask" disabled>Получить ответ</button><div class="answer" id="answer" aria-live="polite">Ответ появится здесь.</div><div class="metrics"><div class="metric"><span class="small">Поиск текста</span><strong id="searchTime">—</strong></div><div class="metric"><span class="small">Работа модели</span><strong id="modelTime">—</strong></div><div class="metric"><span class="small">Всего</span><strong id="total">—</strong></div><div class="metric"><span class="small">Разница баллов</span><strong id="score">—</strong></div></div><p class="small" id="expected"></p><p class="small warn" id="generationStatus" role="status"></p><div id="sources"></div></section>
+<section class="panel"><div class="row"><h2>3. Результаты</h2><span class="small" id="count">0 тестов</span></div><div id="history" class="history"></div><button id="copy" class="secondary" disabled>Скопировать результаты / диагностику</button><textarea id="report" class="hidden" readonly style="width:100%; min-height:160px; margin-top:12px; background:#112030; color:#eaf1f8;"></textarea></section>
+<p class="small">Баллы модели не являются вероятностью правильности. Для интернет-режима применяется экспериментальный порог 3,5, а при сильном результате чтение оставшихся текстов прекращается. Это эвристика, а не гарантия точности. Интернет-режим отправляет выбранный вопрос в Википедию, модель выполняется на устройстве. <a href="./">Вернуться в Quiz Assistant</a>.</p></main>
+<script type="module">
+const $=id=>document.getElementById(id);
+const questions=[
+  {q:'Страна, знаменитая весенним цветением сакуры.',a:'Япония',c:'Весной цветение вишнёвых деревьев привлекает внимание во многих странах, в том числе в Китае и США. В Японии сакура стала одним из символов национальной культуры, а любование её цветами называется ханами. В Нидерландах известным весенним символом считаются тюльпаны.'},
+  {q:'Как называют страну восходящего солнца?',a:'Япония',c:'Япония расположена на островах в западной части Тихого океана. Её часто называют Страной восходящего солнца. Нидерланды известны своими ветряными мельницами, а Финляндию нередко именуют страной тысячи озёр.'},
+  {q:'У какого писателя есть произведение о мальчике по имени Том Сойер?',a:'Марк Твен',c:'Американский писатель Марк Твен создал роман «Приключения Тома Сойера», опубликованный в 1876 году. Мальчик Том живёт в небольшом городке у реки Миссисипи. Другой известный американский автор, Джек Лондон, написал «Белый Клык».'},
+  {q:'Какой город прозвали Вечным городом?',a:'Рим',c:'В Италии много городов с известными историческими памятниками. Рим, столица страны, имеет прозвище «Вечный город». Венеция знаменита каналами, а Флоренция — искусством эпохи Возрождения.'},
+  {q:'Какое животное изображено на гербе Австралии наряду с эму?',a:'Кенгуру',c:'На государственном гербе Австралии два животных поддерживают щит: кенгуру и эму. В стране распространены и другие животные, например коала и вомбат. Они не являются щитодержателями на гербе.'},
+  {q:'Как называется самая длинная река Европы?',a:'Волга',c:'Дунай протекает через несколько европейских государств. Волга является самой длинной рекой Европы. Рейн имеет большое транспортное значение, а Темза протекает через Лондон.'},
+  {q:'Какой химический элемент обозначается символом Au?',a:'Золото',c:'В таблице химических элементов серебро обозначается Ag, золото — Au, а медь — Cu. Обозначение Au связано с латинским названием aurum.'},
+  {q:'Какова столица Канады?',a:'Нет данных',c:'Канада находится в Северной Америке. Она имеет береговую линию у трёх океанов и граничит с США. В Канаде два официальных языка: английский и французский. В этом тексте название столицы не приводится.'}
+];
+const MODEL='onnx-community/xlm-roberta-base-squad2-distilled-ONNX';
+const state={model:null,tokenizer:null,busy:false,loading:false,tests:[],attempts:[],source:'',loadMs:null,error:''};
+const fmt=v=>Number.isFinite(v)?(v/1000).toFixed(2).replace('.',',')+' с':'—';
+const txt=(id,v)=>{$(id).textContent=String(v);};
+const show=(id,v)=>$(id).classList.toggle('hidden',!v);
+for(const [i,t] of questions.entries()){const o=document.createElement('option');o.value=i;o.textContent=t.q;$('question').append(o);}
+function setButtons(){
+ $('load').disabled=state.loading||state.busy||!!state.model;
+ $('ask').disabled=!state.model||state.loading||state.busy;
+ $('question').disabled=state.busy;$('mode').disabled=state.busy;
+ show('unload',!!state.model&&!state.busy&&!state.loading);
+ $('copy').disabled=!(state.tests.length||state.error||state.model);
+}
+function getQuestion(){return questions[Number($('question').value)||0];}
+function preview(){
+ const local=$('mode').value!=='web';
+ txt('modeInfo',local?'Используются прежние справочные тексты.':'Текст ищется автоматически по формулировке вопроса. Правильный ответ не передаётся в поисковый запрос.');
+ txt('context',local?getQuestion().c:'Источники появятся после поиска.');
+}
+$('mode').addEventListener('change',preview);$('question').addEventListener('change',preview);preview();
+async function importLib(){
+ const cdns=[
+  ['unpkg','https://unpkg.com/@huggingface/transformers@3.8.1/dist/transformers.min.js'],
+  ['jsDelivr','https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1'],
+  ['esm.sh','https://esm.sh/@huggingface/transformers@3.8.1?bundle']
+ ];
+ for(const [name,url] of cdns){
+  txt('loadStatus','Библиотека: '+name+'…\n'+state.attempts.join('\n'));
+  let timer;
+  try{
+   const lib=await Promise.race([import(url),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('истекло время ожидания')),25000)})]);
+   if(!lib.AutoTokenizer||!lib.AutoModelForQuestionAnswering)throw Error('несовместимая библиотека');
+   state.source=name;state.attempts.push(name+': успешно');return lib;
+  }catch(e){state.attempts.push(name+': '+e.message);}finally{clearTimeout(timer);}
+ }
+ throw Error('Библиотека недоступна на всех источниках.');
+}
+async function load(){
+ if(state.loading||state.model)return;
+ const start=performance.now();state.loading=true;state.error='';state.source='';state.attempts=[];setButtons();$('progress').value=0;
+ try{
+  const lib=await importLib();
+  lib.env.allowLocalModels=false;
+  lib.env.useBrowserCache=true;
+  if(lib.env.backends?.onnx?.wasm)lib.env.backends.onnx.wasm.numThreads=1;
+  const progress_callback=p=>{
+   if(Number.isFinite(p.progress))$('progress').value=Math.min(1,Math.max(0,p.progress/100));
+   txt('loadStatus','Источник: '+state.source+'\n'+(p.status||'Подготовка')+' '+(p.file||p.name||'')+(Number.isFinite(p.progress)?' '+p.progress.toFixed(1)+'%':''));
+  };
+  state.tokenizer=await lib.AutoTokenizer.from_pretrained(MODEL,{progress_callback});
+  state.model=await lib.AutoModelForQuestionAnswering.from_pretrained(MODEL,{dtype:'q8',device:'wasm',progress_callback});
+  state.loadMs=performance.now()-start;$('progress').value=1;txt('loadStatus','Готово: '+MODEL+'\nWASM · q8 · '+fmt(state.loadMs));
+ }catch(e){state.error=e.message||String(e);state.model=null;state.tokenizer=null;txt('loadStatus','Ошибка: '+state.error+'\n'+state.attempts.join('\n'));$('progress').value=0;}
+ finally{state.loading=false;setButtons();}
+}
+// XLM-RoBERTa pairs have this layout: <s> question </s></s> context </s>.
+// Compare the highest context span against the SQuAD2 null span at index 0.
+function selectSpan(ids,starts,ends,sep){
+ const split=ids.findIndex((v,i)=>i>0&&v===sep&&ids[i+1]===sep);
+ if(split<0)throw Error('Не найдена граница вопроса и текста.');
+ const from=split+2,last=ids.indexOf(sep,from),to=last<0?ids.length:last;
+ if(from>=to)throw Error('Пустой контекст.');
+ let best={start:from,end:from,value:-Infinity};
+ for(let a=from;a<to;a++){
+  for(let b=a;b<Math.min(to,a+24);b++){
+   const value=starts[a]+ends[b];if(value>best.value)best={start:a,end:b,value};
+  }
+ }
+ if(!Number.isFinite(best.value))throw Error('Нет допустимого фрагмента.');
+ return {...best,margin:best.value-(starts[0]+ends[0])};
+}
+async function extract(question,context){
+ const tokenized=await state.tokenizer(question,{text_pair:context,truncation:true,max_length:384});
+ const ids=Array.from(tokenized.input_ids.data,Number);
+ const sep=Number(state.tokenizer.sep_token_id??2);
+ const output=await state.model(tokenized);
+ const span=selectSpan(ids,output.start_logits.data,output.end_logits.data,sep);
+ const raw=state.tokenizer.decode(ids.slice(span.start,span.end+1),{skip_special_tokens:true}).trim();
+ const clean=s=>s.toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+ // A decoded span must still be found in the actual supplied source.
+ const verified=raw&&clean(context).includes(clean(raw));
+ return {...span,raw,answer:span.margin>0&&verified?raw:'Нет данных'};
+}
+const STOP=new Set('как какова каково каков какой какая какое какие какую какого кто что чья чей чьё где когда у в на из и о по есть называется называют прозвали знаменитая знаменитый знаменитое известная известно наряду с со самая самый самое обозначается символом является находится'.split(' '));
+function terms(text){
+ return (text.match(/[\p{L}\p{N}]+/gu)||[]).filter(w=>!STOP.has(w.toLowerCase()));
+}
+function stem(w){
+ const x=w.toLowerCase().replace(/ё/g,'е');return x.length>=6?x.slice(0,5):x;
+}
+function keywords(q){
+ const symbol=q.match(/\b[A-Z][a-z]?\b/);
+ if(symbol&&/химическ|элемент|символ/iu.test(q))return symbol[0]+' химический элемент';
+ const capital=q.match(/столица\s+([^?.!]+)$/iu);
+ if(capital){
+  const country=capital[1].trim().replace(/ии$/iu,'ия').replace(/ы$/iu,'а');
+  return country+' столица';
+ }
+ return terms(q).join(' ')||q;
+}
+function qaQuestion(q){
+ if(/^как называют страну\s+/iu.test(q))return q.replace(/^как называют страну\s+/iu,'Какую страну называют ');
+ if(/^страна,\s*знаменитая/iu.test(q))return q.replace(/^страна,\s*знаменитая/iu,'Какая страна знаменита').replace(/[.]?$/,'?');
+ return q;
+}
+function stripHtml(s){return String(s||'').replace(/<[^>]*>/g,' ').replace(/&quot;/g,'"').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();}
+function shortPassage(article,snippet,q){
+ const keys=new Set(terms(q).map(stem));
+ const chunks=String(article||'').replace(/\s+/g,' ').split(/(?<=[.!?;])\s+/u).filter(Boolean).map(s=>s.trim());
+ const words=v=>new Set(terms(v).map(stem));
+ const ranked=chunks.map((v,i)=>({v,i,score:[...words(v)].filter(w=>keys.has(w)).length})).sort((a,b)=>b.score-a.score||a.i-b.i);
+ const best=ranked[0];
+ let selected=[];
+ // Include search-matched text, then the most relevant sentence from the article.
+ if(snippet&&snippet.length>15)selected.push(snippet.slice(0,240));
+ if(best){selected.push(best.v.slice(0,250));if(!snippet&&ranked[1]?.score>0)selected.push(ranked[1].v.slice(0,170));}
+ const unique=[...new Set(selected)];
+ return unique.join(' ').slice(0,420)||String(article||'').slice(0,420);
+}
+async function findDocuments(q){
+ const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),12000);
+ const url=new URL('https://ru.wikipedia.org/w/api.php');
+ const query=keywords(q);
+ url.search=new URLSearchParams({action:'query',generator:'search',gsrsearch:query,gsrnamespace:'0',gsrlimit:'4',list:'search',srsearch:query,srnamespace:'0',srlimit:'4',srprop:'snippet',prop:'extracts',exintro:'1',explaintext:'1',exchars:'1600',exlimit:'max',format:'json',formatversion:'2',origin:'*'});
+ try{
+  const res=await fetch(url,{signal:controller.signal,credentials:'omit'});
+  if(!res.ok)throw Error('Wikipedia HTTP '+res.status);
+  const data=await res.json();if(data.error)throw Error(data.error.code||'Ошибка поиска.');
+  const snippets=new Map((data.query?.search||[]).map(r=>[r.pageid,stripHtml(r.snippet)]));
+  const keys=new Set(terms(q).map(stem));
+  return (data.query?.pages||[]).filter(p=>p.pageid&&(p.extract?.trim()||snippets.get(p.pageid))).map(p=>{
+   const title=p.title;
+   const overlap=terms(title).map(stem).filter(w=>keys.has(w)).length;
+   return {title,text:shortPassage(p.extract,snippets.get(p.pageid),q),url:'https://ru.wikipedia.org/?curid='+p.pageid,rank:(p.index??99)-0.25*overlap};
+  }).sort((a,b)=>a.rank-b.rank).slice(0,3);
+ }finally{clearTimeout(timeout);}
+}
+function alreadyInQuestion(answer,q){
+ const a=terms(answer).map(stem);const b=new Set(terms(q).map(stem));
+ return !a.length||a.every(x=>b.has(x));
+}
+function renderSources(docs){
+ $('sources').replaceChildren();
+ for(const d of docs){
+  if(!d.url)continue;
+  const p=document.createElement('p');p.className='small';
+  const a=document.createElement('a');a.textContent=d.title;a.href=d.url;a.target='_blank';a.rel='noopener noreferrer';
+  p.append(a);$('sources').append(p);
+ }
+}
+async function run(){
+ if(!state.model||state.busy)return;
+ state.busy=true;setButtons();const t=getQuestion(),mode=$('mode').value==='web'?'web':'local';
+ const expected=mode==='web'&&t.a==='Нет данных'?'Оттава':t.a;
+ const start=performance.now();let searchMs=0,modelMs=0,answer='Нет данных',margin=null,raw='',err='',docs=[],chosen='',attempts=[];
+ txt('answer','Ожидаю ответ…');txt('searchTime','—');txt('modelTime','—');txt('total','—');txt('score','—');txt('expected','');txt('generationStatus','Подготовка…');renderSources([]);
+ try{
+  if(mode==='web'){
+   txt('generationStatus','Поиск статей Википедии…');const ts=performance.now();docs=await findDocuments(t.q);searchMs=performance.now()-ts;
+  }else docs=[{title:'Подготовленный текст',text:t.c}];
+  txt('searchTime',fmt(searchMs));txt('context',docs.map(d=>d.title+'\n'+d.text).join('\n\n')||'Текст не найден.');renderSources(docs);
+  if(docs.length){
+   const ms=performance.now();
+   for(const [i,d] of docs.entries()){
+    txt('generationStatus','Читаю текст '+(i+1)+' из '+docs.length+'…');
+    const prediction=await extract(mode==='web'?qaQuestion(t.q):t.q,d.text);
+    if(mode==='web'&&(prediction.margin<3.5||alreadyInQuestion(prediction.answer,t.q)))prediction.answer='Нет данных';
+    attempts.push({...prediction,title:d.title});
+    if(mode==='web'&&prediction.answer!=='Нет данных'&&prediction.margin>=8)break;
+   }
+   modelMs=performance.now()-ms;
+   // Prefer higher span-vs-null margin among extracted, source-verified candidates.
+   const sorted=attempts.slice().sort((a,b)=>b.margin-a.margin);
+   const winner=sorted.find(x=>x.answer!=='Нет данных')||sorted[0];
+   if(winner){answer=winner.answer;margin=winner.margin;raw=winner.raw;chosen=winner.title;}
+  }
+  txt('generationStatus',answer==='Нет данных'?'Нет уверенного фрагмента.':'Найден фрагмент текста. Проверь источник.');
+ }catch(e){err=e.message||String(e);txt('generationStatus','Ошибка: '+err);answer='Ошибка';}
+ finally{
+  const total=performance.now()-start;txt('answer',answer);txt('searchTime',fmt(searchMs));txt('modelTime',fmt(modelMs));txt('total',fmt(total));txt('score',margin===null?'—':margin.toFixed(2));txt('expected','Ожидаемый ответ: '+expected+(chosen?' · Источник: '+chosen:''));
+  state.tests.push({question:t.q,mode,answer,expected,raw,margin,searchMs,modelMs,total,chosen,err,docs:docs.map(d=>d.title),attempts});
+  state.busy=false;renderHistory();setButtons();
+ }
+}
+function renderHistory(){
+ const h=$('history');h.replaceChildren();txt('count',state.tests.length+' тестов');
+ for(const t of state.tests){
+  const row=document.createElement('div');row.className='result';
+  const p=document.createElement('span');p.className='small';p.textContent=(t.mode==='web'?'Интернет':'Готовый текст')+' · '+t.question;
+  const a=document.createElement('strong');a.textContent=t.answer;
+  const time=document.createElement('span');time.className='small';time.textContent='Поиск: '+fmt(t.searchMs)+' · модель: '+fmt(t.modelMs)+' · всего: '+fmt(t.total);
+  row.append(p,a,time);h.append(row);
+ }
+}
+async function copyReport(){
+ const report=['Quiz Assistant — тест 6, XLM-RoBERTa QA',MODEL+' · q8 · WASM','Источник библиотеки: '+state.source,...state.attempts,'Загрузка: '+fmt(state.loadMs),state.error,...state.tests.map((t,i)=>(i+1)+'. '+(t.mode==='web'?'ИНТЕРНЕТ':'ГОТОВЫЙ ТЕКСТ')+' — '+t.question+'\nОтвет: '+t.answer+'\nОжидалось: '+t.expected+'\nКандидат: '+t.raw+' | Разница баллов: '+(t.margin===null?'—':t.margin.toFixed(2))+'\nПоиск: '+fmt(t.searchMs)+' | Модель: '+fmt(t.modelMs)+' | Всего: '+fmt(t.total)+'\nИсточник: '+t.chosen+'\nСтатьи: '+t.docs.join('; ')+'\nОбработано фрагментов: '+t.attempts.length+(t.err?'\nОшибка: '+t.err:''))].join('\n\n');
+ try{await navigator.clipboard.writeText(report);txt('copy','Скопировано');}catch{$('report').value=report;show('report',true);$('report').select();}
+}
+$('load').addEventListener('click',load);$('ask').addEventListener('click',run);$('copy').addEventListener('click',copyReport);
+$('unload').addEventListener('click',async()=>{if(state.busy||!state.model)return;state.loading=true;setButtons();try{await state.model.dispose();txt('loadStatus','Модель выгружена из памяти.');}catch(e){txt('loadStatus','Ошибка выгрузки: '+e.message);}finally{state.model=null;state.tokenizer=null;state.loading=false;setButtons();}});
+setButtons();
+</script></body></html>
