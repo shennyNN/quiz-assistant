@@ -1,134 +1,152 @@
 (() => {
-  const listenBtn = document.getElementById('listenBtn');
-  const speakBtn = document.getElementById('speakBtn');
-  const stopBtn = document.getElementById('stopBtn');
-  const testBtn = document.getElementById('testBtn');
-  const clearBtn = document.getElementById('clearBtn');
-  const copyBtn = document.getElementById('copyBtn');
-  const question = document.getElementById('question');
-  const status = document.getElementById('status');
-
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const el = {listen:$('listen'), consent:$('consent'), micState:$('micState'), micLabel:$('micLabel'), micStatus:$('micStatus'), question:$('question'), interim:$('interim'), search:$('search'), autoSearch:$('autoSearch'), autoSpeak:$('autoSpeak'), searchStatus:$('searchStatus'), results:$('results'), speak:$('speak'), history:$('history')};
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let recognition = null;
-  let listening = false;
-
-  function setStatus(message) { status.textContent = message; }
-
-  if (!('speechSynthesis' in window)) {
-    speakBtn.disabled = true;
-    testBtn.disabled = true;
-    setStatus('В этом браузере недоступна системная озвучка.');
+  let enabled = false, recognition = null, restartTimer = null, searchTimer = null;
+  let errors = 0, speaking = false, voiceToken = 0, currentResults = [], searchController = null, requestId = 0, lastQuery = '', history = [];
+  const text = (element, value) => {element.textContent = value;};
+  const voiceSupported = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+  function showMic(active, message) {
+    el.micState.dataset.active = String(active);
+    text(el.micLabel, active ? 'Слушаю' : enabled ? 'Ожидание' : 'Выключен');
+    if (message) text(el.micStatus, message);
+    el.listen.textContent = enabled ? 'Остановить распознавание' : 'Начать распознавание';
+    el.listen.classList.toggle('stop', enabled);
   }
-
-  if (!SpeechRecognition) {
-    listenBtn.disabled = true;
-    setStatus('Распознавание речи не поддерживается этим браузером. Открой приложение в актуальном Google Chrome на Android.');
-  } else {
-    recognition = new SpeechRecognition();
-    recognition.lang = 'ru-RU';
-    recognition.continuous = false;
-    recognition.interimResults = true;
-    recognition.maxAlternatives = 1;
-
-    recognition.onstart = () => {
-      listening = true;
-      listenBtn.textContent = '■ Остановить распознавание';
-      setStatus('Слушаю… Говори рядом с телефоном.');
-    };
-
-    recognition.onresult = (event) => {
-      let finalText = '';
-      let interimText = '';
-      for (let i = 0; i < event.results.length; i++) {
-        const transcript = event.results[i][0].transcript;
-        if (event.results[i].isFinal) finalText += transcript + ' ';
-        else interimText += transcript;
-      }
-      if (finalText.trim()) {
-        question.value = (question.value.trim() ? question.value.trim() + ' ' : '') + finalText.trim();
-      }
-      if (interimText) setStatus('Распознано предварительно: ' + interimText);
-      else if (finalText.trim()) setStatus('Распознавание завершено. При необходимости исправь текст.');
-    };
-
-    recognition.onerror = (event) => {
-      const messages = {
-        'not-allowed': 'Нет доступа к микрофону. Разреши его для сайта в настройках браузера.',
-        'no-speech': 'Речь не обнаружена. Попробуй ещё раз.',
-        'network': 'Ошибка сетевого распознавания. Проверь подключение к Wi-Fi.',
-        'audio-capture': 'Не удалось получить звук с микрофона.',
-        'aborted': 'Распознавание остановлено.'
-      };
-      setStatus(messages[event.error] || ('Ошибка распознавания: ' + event.error));
-    };
-
-    recognition.onend = () => {
-      listening = false;
-      listenBtn.textContent = '🎙 Начать распознавание';
-    };
+  function stopMic(message = 'Микрофон выключен.') {
+    enabled = false; clearTimeout(restartTimer); clearTimeout(searchTimer);
+    const old = recognition; recognition = null;
+    if (old) {try {old.abort();} catch {}}
+    text(el.interim, ''); showMic(false,message);
   }
-
-  listenBtn.addEventListener('click', () => {
-    if (!recognition) return;
-    if (listening) {
-      recognition.stop();
-      setStatus('Останавливаю распознавание…');
-    } else {
-      try {
-        recognition.start();
-      } catch (e) {
-        setStatus('Не удалось запустить микрофон. Подожди немного и попробуй снова.');
-      }
-    }
-  });
-
-  speakBtn.addEventListener('click', () => {
-    const text = question.value.trim();
-    if (!text) { setStatus('Сначала распознай речь или введи текст вручную.'); return; }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'ru-RU';
-    utterance.rate = 1.05;
-    utterance.pitch = 1;
-    utterance.onstart = () => setStatus('Озвучиваю текст…');
-    utterance.onend = () => setStatus('Озвучивание завершено.');
-    utterance.onerror = () => setStatus('Не удалось озвучить текст.');
-    window.speechSynthesis.speak(utterance);
-  });
-
-  stopBtn.addEventListener('click', () => {
-    window.speechSynthesis.cancel();
-    if (listening && recognition) recognition.stop();
-    setStatus('Воспроизведение остановлено.');
-  });
-
-  testBtn.addEventListener('click', () => {
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance('Проверка звука. Quiz Assistant готов к работе.');
-    utterance.lang = 'ru-RU';
-    window.speechSynthesis.speak(utterance);
-    setStatus('Проверка звука. Если ничего не слышно, проверь громкость и Bluetooth-подключение.');
-  });
-
-  clearBtn.addEventListener('click', () => {
-    question.value = '';
-    setStatus('Текст очищен.');
-  });
-
-  copyBtn.addEventListener('click', async () => {
-    if (!question.value.trim()) { setStatus('Пока нечего копировать.'); return; }
+  function restart(delay = 450) {
+    clearTimeout(restartTimer);
+    if (enabled && !speaking && !document.hidden) restartTimer = setTimeout(startSession, delay);
+  }
+  function startSession() {
+    if (!enabled || recognition || speaking || document.hidden) return;
+    let r;
     try {
-      await navigator.clipboard.writeText(question.value);
-      setStatus('Текст скопирован.');
-    } catch {
-      question.select();
-      setStatus('Выделила текст. Скопируй его через меню телефона.');
-    }
+      r = new SpeechRecognition();
+      r.lang='ru-RU'; r.continuous=true; r.interimResults=true; r.maxAlternatives=1;
+      recognition=r;
+      r.onstart=()=>{if(recognition===r) showMic(true,'Распознавание активно. Для выключения нажми «Остановить».');};
+      r.onresult = event => {
+        if (recognition!==r || !enabled) return;
+        let final='', interim='';
+        for(let i=event.resultIndex;i<event.results.length;i++){
+          const item=event.results[i];
+          if(item.isFinal) final += item[0].transcript+' ';
+          else interim += item[0].transcript+' ';
+        }
+        text(el.interim,interim.trim());
+        if(final.trim()){
+          errors=0;
+          el.question.value=final.trim();
+          clearTimeout(searchTimer);
+          if(el.autoSearch.checked) searchTimer=setTimeout(()=>{if(enabled && el.autoSearch.checked) runSearch(el.question.value);},1000);
+        }
+      };
+      r.onerror=event=>{
+        if(recognition!==r) return;
+        const err=event.error;
+        text(el.interim,'');
+        if(['not-allowed','service-not-allowed','audio-capture','language-not-supported'].includes(err)){
+          stopMic('Не удалось получить доступ к распознаванию: '+err+'. Проверь разрешения и браузер.'); return;
+        }
+        if(err==='aborted') return;
+        if(err!=='no-speech' && ++errors>=3){stopMic('Распознавание несколько раз завершилось с ошибкой. Проверь интернет и включи микрофон снова.');return;}
+        showMic(false,err==='no-speech'?'Речь не обнаружена. Возобновляю прослушивание…':'Ошибка распознавания. Повторная попытка…');
+      };
+      r.onend=()=>{if(recognition!==r)return;recognition=null;text(el.interim,'');showMic(false,'Возобновляю прослушивание…');restart(errors?1600:450);};
+      showMic(false,'Подключаю микрофон…'); r.start();
+    }catch{recognition=null;if(++errors>=3)stopMic('Не удалось запустить микрофон. Нажми «Начать распознавание» для новой попытки.');else restart(1600);}
+  }
+  el.listen.addEventListener('click',()=>{
+    if(enabled){stopMic();return;}
+    if(!el.consent.checked){showMic(false,'Подтверди согласие участников перед включением микрофона.');return;}
+    errors=0;enabled=true;showMic(false,'Подключаю микрофон…');startSession();
   });
-
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+  el.consent.addEventListener('change',()=>{if(!el.consent.checked)stopMic();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){stopMic('Микрофон выключен при уходе со страницы.');stopSpeaking();}});
+  window.addEventListener('pagehide',()=>{stopMic();stopSpeaking();});
+  if(!SpeechRecognition){el.listen.disabled=true;showMic(false,'Этот браузер не поддерживает распознавание речи. Используй Chrome или вводи вопрос вручную.');}
+  function stopSpeaking(){
+    voiceToken++;speaking=false;
+    if(voiceSupported) window.speechSynthesis.cancel();
+    if(enabled){showMic(false,'Возобновляю прослушивание…');restart();}
+  }
+  function say(value){
+    if(!voiceSupported || !value) return;
+    stopSpeaking(); const token=++voiceToken; speaking=true;clearTimeout(restartTimer);
+    if(recognition){const old=recognition;recognition=null;try{old.abort();}catch{}}
+    if(enabled)showMic(false,'Пауза распознавания на время озвучивания.');
+    const u=new SpeechSynthesisUtterance(value);u.lang='ru-RU';u.rate=1.05;
+    const finish=()=>{if(token!==voiceToken)return;speaking=false;if(enabled){showMic(false,'Возобновляю прослушивание…');restart();}};
+    u.onend=finish;u.onerror=finish;
+    try{window.speechSynthesis.speak(u);}catch{finish();}
+  }
+  $('stopVoice').addEventListener('click',stopSpeaking);
+  $('testVoice').addEventListener('click',()=>say('Проверка звука. Quiz Assistant.'));
+  el.speak.addEventListener('click',()=>{if(currentResults.length)say(currentResults[0].title+'. '+currentResults[0].extract);});
+  if(!voiceSupported){el.autoSpeak.disabled=true;$('testVoice').disabled=true;$('stopVoice').disabled=true;}
+  function shorten(value,max=390){const s=(value||'').trim().replace(/\s+/g,' ');if(s.length<=max)return s;const cut=s.lastIndexOf(' ',max);return s.slice(0,cut>max/2?cut:max)+'…';}
+  function renderResults(items){
+    el.results.replaceChildren();currentResults=items;el.speak.disabled=!voiceSupported||!items.length;
+    items.forEach(item=>{
+      const card=document.createElement('article');card.className='result';
+      const title=document.createElement('h3');text(title,item.title);
+      const paragraph=document.createElement('p');text(paragraph,item.extract);
+      const link=document.createElement('a');link.href='https://ru.wikipedia.org/?curid='+encodeURIComponent(item.pageid);link.target='_blank';link.rel='noopener noreferrer';text(link,'Открыть статью ↗');
+      card.append(title,paragraph,link);el.results.append(card);
     });
+  }
+  function renderHistory(){
+    el.history.replaceChildren();
+    if(!history.length){const p=document.createElement('p');p.className='small';text(p,'Здесь появятся поисковые запросы.');el.history.append(p);}
+    history.forEach(h=>{
+      const row=document.createElement('div');row.className='history-item';
+      const p=document.createElement('p');text(p,h.result);
+      const b=document.createElement('button');b.className='text-btn';text(b,h.query);b.addEventListener('click',()=>{el.question.value=h.query;runSearch(h.query,true);});row.append(b,p);el.history.append(row);
+    });
+  }
+  async function runSearch(raw,force=false){
+    const query=raw.trim().slice(0,400);
+    if(!query){text(el.searchStatus,'Сначала введи или произнеси вопрос.');return;}
+    if(!force && query===lastQuery)return;
+    lastQuery=query;clearTimeout(searchTimer);
+    if(searchController)searchController.abort();
+    const id=++requestId;
+    const controller=new AbortController();searchController=controller;
+    const timer=setTimeout(()=>controller.abort(),15000);
+    text(el.searchStatus,'Ищу: '+query);renderResults([]);
+    const url=new URL('https://ru.wikipedia.org/w/api.php');
+    url.search=new URLSearchParams({action:'query',generator:'search',gsrsearch:query,gsrnamespace:'0',gsrlimit:'4',prop:'extracts',exintro:'1',explaintext:'1',exsentences:'3',format:'json',formatversion:'2',origin:'*'});
+    try{
+      const response=await fetch(url,{signal:controller.signal,credentials:'omit'});
+      if(!response.ok)throw Error('HTTP '+response.status);
+      const data=await response.json();if(data.error)throw Error(data.error.info||'API error');
+      if(id!==requestId)return;
+      const pages=(data.query?.pages||[]).filter(p=>p.pageid && p.extract?.trim()).sort((a,b)=>(a.index??999)-(b.index??999));
+      const items=pages.map(p=>({title:p.title,pageid:p.pageid,extract:shorten(p.extract)}));
+      renderResults(items);
+      text(el.searchStatus,items.length?'Найдено: '+items.length+'. Проверь, соответствует ли информация вопросу.':'Ничего подходящего не найдено. Попробуй короткие ключевые слова.');
+      history.unshift({query,result:items[0]?.title||'Нет результатов'});history=history.slice(0,30);renderHistory();
+      if(items.length&&el.autoSpeak.checked && !document.hidden) say(items[0].title+'. '+items[0].extract);
+    }catch(err){
+      if(id!==requestId)return;
+      lastQuery='';text(el.searchStatus,err.name==='AbortError'?'Время поиска истекло. Попробуй ещё раз.':'Не удалось выполнить поиск. Проверь интернет и повтори запрос.');
+    }finally{clearTimeout(timer);if(id===requestId)searchController=null;}
+  }
+  el.search.addEventListener('click',()=>runSearch(el.question.value,true));
+  $('clear').addEventListener('click',()=>{
+    clearTimeout(searchTimer);requestId++;searchController?.abort();searchController=null;lastQuery='';el.question.value='';text(el.interim,'');renderResults([]);text(el.searchStatus,'Пока нет результатов.');stopSpeaking();
+  });
+  $('clearHistory').addEventListener('click',()=>{history=[];renderHistory();});
+  if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
+    navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(reg=>{reg.update().catch(()=>{});text($('updateStatus'),'Оболочка PWA');}).catch(()=>text($('updateStatus'),'Веб-режим'));
+    let reloading=false;
+    navigator.serviceWorker.addEventListener('controllerchange',()=>{if(reloading)return;reloading=true;location.reload();});
   }
 })();
