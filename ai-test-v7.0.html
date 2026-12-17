@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#101c2a"><title>Quiz Assistant — тест 7.0</title>
+<style>
+:root{color-scheme:dark;--bg:#101c2a;--panel:#192b3d;--line:#344b60;--fg:#eaf1f8;--sub:#abc0d0;--accent:#a7e8d2;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(150deg,#20394b 0%,var(--bg) 70%);color:var(--fg)}main{width:min(100% - 28px,680px);margin:auto;padding:30px 0}
+h1{font-size:clamp(28px,6vw,36px);line-height:1.13;letter-spacing:-.7px;margin:6px 0 10px}h2{font-size:19px;margin:0 0 14px}p{line-height:1.5}label{display:block;color:var(--sub);font-size:14px;margin:12px 0 6px}.kicker{color:var(--accent);font-weight:700;font-size:13px}.small{color:var(--sub);font-size:14px}
+.panel{padding:18px;border:1px solid var(--line);border-radius:18px;background:var(--panel);margin:14px 0}
+button,select{font:inherit;width:100%;border-radius:10px;min-height:48px;padding:12px}select{border:1px solid var(--line);color:var(--fg);background:#112030}button{border:none;background:var(--accent);color:#112c28;font-weight:700;cursor:pointer;margin-top:8px}button:disabled{opacity:.42;cursor:not-allowed}button.secondary{background:#30465b;color:var(--fg)}button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.metric{padding:12px;background:#112030;border-radius:12px;min-width:0}.metric strong{display:block;font-size:22px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.metric span{font-size:13px;color:var(--sub)}
+progress{width:100%;height:13px;accent-color:var(--accent);margin-top:14px}.answer{font-size:23px;font-weight:700;margin:14px 0 0;overflow-wrap:anywhere}#question{font-size:17px}
+.notice{background:#2c3540;border-left:3px solid #e8c66c;padding:12px;border-radius:8px;color:#f8e6ba;font-size:14px}.result{padding:12px 0;border-top:1px solid var(--line)}.result p{margin:4px 0}.stamp{color:var(--sub);font-size:13px}.row{display:flex;gap:8px}.row>*{flex:1}textarea{width:100%;min-height:180px;background:#112030;color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:10px} [hidden]{display:none!important}
+</style></head>
+<body><main><header><span class="kicker">QUIZ ASSISTANT · 7.0</span><h1>Проверка облачного интерфейса</h1><p class="notice"><strong>Демонстрация.</strong> Ответы взяты из контрольного набора. Нейросеть не вызывается, задержка имитируется, реальная стоимость — 0.</p></header>
+<section class="panel"><h2>Параметры теста</h2>
+<label for="model">Модель для расчёта стоимости</label><select id="model"><option value="luna">GPT-6 Luna</option><option value="terra">GPT-6.1 Terra</option><option value="sol">GPT-6.2 Sol</option></select>
+<label for="transport">Режим имитации</label><select id="transport"><option value="browser">В браузере — без сервера</option><option value="server">Через локальный тестовый сервер</option></select>
+<label for="limit">Максимум запросов на прогон</label><select id="limit"><option value="60">60</option><option value="30">30</option><option value="10">10</option></select>
+<p class="small" id="rate"></p><p class="small" id="serverInfo" hidden>Серверный режим работает только при открытии страницы через комплектный локальный сервер. GitHub Pages поддерживает браузерную имитацию.</p></section>
+<section class="panel"><h2>Автоматический прогон</h2>
+<button id="start">Ответить на все вопросы</button><button id="stop" class="secondary" disabled>Остановить после текущего вопроса</button><button id="reset" class="secondary">Начать новый тест</button>
+<progress id="progress" max="60" value="0" aria-label="Прогресс"></progress><p id="status" role="status" class="small">Готов к запуску.</p>
+<p id="question">Вопрос появится при запуске.</p><div id="answer" class="answer" aria-live="polite">—</div><p id="expected" class="small"></p></section>
+<section class="panel"><h2>Статистика</h2><div class="metrics">
+<div class="metric"><span>Обработано</span><strong id="count">0 / 60</strong></div><div class="metric"><span>Средняя задержка (имитация)</span><strong id="avg">—</strong></div>
+<div class="metric"><span>Входные / выходные токены (оценка)</span><strong id="tokens">0 / 0</strong></div><div class="metric"><span>Стоимость по тарифу (оценка)</span><strong id="est">$0,0000</strong></div>
+<div class="metric"><span>Реально списано</span><strong>$0,00</strong></div><div class="metric"><span>Ошибки имитации</span><strong id="errors">0</strong></div></div>
+<p class="small">Токены оценены по длине текста, без реального токенизатора. В расчёте нет инструментов, поиска, речи или серверного хостинга. Это не измерение точности модели.</p></section>
+<section class="panel"><h2>Отчёт</h2><button id="copy" disabled>Скопировать результаты</button><p class="small" id="copyStatus" role="status"></p><textarea id="report" hidden readonly aria-label="Отчёт"></textarea><div id="history"></div></section>
+</main><script>
+"use strict";
+const QUESTIONS=[
+  {
+    "id": 1,
+    "question": "В фантастической комедии 1985 года подросток Марти Макфлай путешествует во времени на переделанном автомобиле. Как называется этот фильм?",
+    "answer": "Назад в будущее",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "id": 2,
+    "question": "В фильме «Зелёная миля» один из центральных персонажей — заключённый Джон Коффи. Какой актёр исполнил эту роль?",
+    "answer": "Майкл Кларк Дункан",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "id": 3,
+    "question": "В фильме «Амели» героиня тайком помогает окружающим и меняет их судьбы. Кто снял эту картину?",
+    "answer": "Жан-Пьер Жёне",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "id": 4,
+    "question": "В анимационном фильме студии Pixar 2008 года маленький робот убирает отходы на опустевшей Земле. Как называется мультфильм?",
+    "answer": "ВАЛЛ-И",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "id": 5,
+    "question": "В научно-фантастическом фильме 1979 года экипаж космического корабля «Ностромо» сталкивается с инопланетным существом. Назовите фильм.",
+    "answer": "Чужой",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "id": 6,
+    "question": "В мультфильме «Король Лев» юный Симба должен стать правителем прайда. Как звали его отца?",
+    "answer": "Муфаса",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "id": 7,
+    "question": "В комедии «Кавказская пленница, или Новые приключения Шурика» главные герои знакомятся на Кавказе. Кто режиссёр фильма?",
+    "answer": "Леонид Гайдай",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "id": 8,
+    "question": "В комедии «Бриллиантовая рука» Семён Семёнович Горбунков возвращается из поездки с неожиданным гипсом. Кто сыграл Горбункова?",
+    "answer": "Юрий Никулин",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "id": 9,
+    "question": "В фильме «Служебный роман» строгая начальница Людмила Прокофьевна Калугина постепенно сближается с одним из сотрудников. Какая актриса исполнила её роль?",
+    "answer": "Алиса Фрейндлих",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "id": 10,
+    "question": "В телефильме «Гостья из будущего» Алиса Селезнёва пытается защитить прибор, позволяющий читать мысли. Как называется этот прибор?",
+    "answer": "Миелофон",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "id": 11,
+    "question": "В советской комедии 1964 года пионер Костя Иночкин тайком возвращается в лагерь после исключения. Кто поставил фильм?",
+    "answer": "Элем Климов",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "id": 12,
+    "question": "В фильме «Ирония судьбы, или С лёгким паром!» врач Женя Лукашин случайно оказывается в Ленинграде. Кто исполнил роль Лукашина?",
+    "answer": "Андрей Мягков",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "id": 13,
+    "question": "Фильм «Пятый элемент» вышел в 1997 году и рассказывает о поиске средства спасения мира. Назовите режиссёра картины.",
+    "answer": "Люк Бессон",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "id": 14,
+    "question": "В фильме «Король говорит!» британский монарх Георг VI преодолевает трудности с публичными выступлениями. Кто сыграл Георга VI?",
+    "answer": "Колин Фёрт",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "id": 15,
+    "question": "В анимационном фильме «Унесённые призраками» девочка Тихиро попадает в загадочный мир духов. Кто режиссёр мультфильма?",
+    "answer": "Хаяо Миядзаки",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "id": 16,
+    "question": "Шесть концертов, которые Иоганн Себастьян Бах посвятил одному из европейских маркграфов, объединены под общим названием. Как называются эти концерты?",
+    "answer": "Бранденбургские концерты",
+    "category": "Музыка",
+    "group": "Новые"
+  },
+  {
+    "id": 17,
+    "question": "В этом английском городе была создана группа The Beatles. Город расположен на реке Мерси. Назовите его.",
+    "answer": "Ливерпуль",
+    "category": "Музыка",
+    "group": "Новые"
+  },
+  {
+    "id": 18,
+    "question": "Фредди Меркьюри выступал с Брайаном Мэем, Роджером Тейлором и Джоном Диконом. Как называлась их группа?",
+    "answer": "Queen",
+    "category": "Музыка",
+    "group": "Новые"
+  },
+  {
+    "id": 19,
+    "question": "На этом электронном музыкальном инструменте играют движениями рук возле антенн, не прикасаясь к нему. Как он называется?",
+    "answer": "Терменвокс",
+    "category": "Музыка",
+    "group": "Новые"
+  },
+  {
+    "id": 20,
+    "question": "Балет «Лебединое озеро» рассказывает о принцессе, превращённой в лебедя. Кто написал музыку к этому балету?",
+    "answer": "Пётр Ильич Чайковский",
+    "category": "Музыка",
+    "group": "Новые"
+  },
+  {
+    "id": 21,
+    "question": "Опера «Кармен» основана на новелле Проспера Мериме; её действие происходит в Испании. Кто написал музыку к опере?",
+    "answer": "Жорж Бизе",
+    "category": "Музыка",
+    "group": "Новые"
+  },
+  {
+    "id": 22,
+    "question": "Оркестровая пьеса «Болеро» строится на многократном повторении мелодии и постепенном усилении звучания. Кто её композитор?",
+    "answer": "Морис Равель",
+    "category": "Музыка",
+    "group": "Новые"
+  },
+  {
+    "id": 23,
+    "question": "В опере «Волшебная флейта» встречаются персонажи Тамино, Памина и Папагено. Кто создал музыку к этой опере?",
+    "answer": "Вольфганг Амадей Моцарт",
+    "category": "Музыка",
+    "group": "Новые"
+  },
+  {
+    "id": 24,
+    "question": "Для постановки пьесы Генрика Ибсена «Пер Гюнт» норвежский композитор написал музыку, в которую вошли «Утро» и «В пещере горного короля». Назовите композитора.",
+    "answer": "Эдвард Григ",
+    "category": "Музыка",
+    "group": "Новые"
+  },
+  {
+    "id": 25,
+    "question": "У современного стандартного инструмента этого семейства обычно 88 клавиш. Удар молоточка по струне вызывает звук. Как называется инструмент?",
+    "answer": "Фортепиано",
+    "category": "Музыка",
+    "group": "Новые"
+  },
+  {
+    "id": 26,
+    "question": "На границе Замбии и Зимбабве находится водопад Виктория. На какой реке он расположен?",
+    "answer": "Замбези",
+    "category": "География и история",
+    "group": "Новые"
+  },
+  {
+    "id": 27,
+    "question": "Этот пролив разделяет Европу и Африку и соединяет Атлантический океан со Средиземным морем. Назовите пролив.",
+    "answer": "Гибралтарский пролив",
+    "category": "География и история",
+    "group": "Новые"
+  },
+  {
+    "id": 28,
+    "question": "У этой европейской страны единственная сухопутная граница — с Испанией; её столица расположена у устья реки Тежу. Назовите страну.",
+    "answer": "Португалия",
+    "category": "География и история",
+    "group": "Новые"
+  },
+  {
+    "id": 29,
+    "question": "Этот крупный город расположен на двух континентах, по обе стороны Босфора. Как он называется сейчас?",
+    "answer": "Стамбул",
+    "category": "География и история",
+    "group": "Новые"
+  },
+  {
+    "id": 30,
+    "question": "Исландия находится на острове в северной Атлантике. В каком городе размещается правительство страны?",
+    "answer": "Рейкьявик",
+    "category": "География и история",
+    "group": "Новые"
+  },
+  {
+    "id": 31,
+    "question": "В 1519 году из Испании отправилась экспедиция, которой предстояло совершить первое кругосветное плавание. Кто руководил ею при отправлении?",
+    "answer": "Фернан Магеллан",
+    "category": "География и история",
+    "group": "Новые"
+  },
+  {
+    "id": 32,
+    "question": "Эта правительница принадлежала к династии Птолемеев и была последней царицей эллинистического Египта. Назовите её.",
+    "answer": "Клеопатра VII",
+    "category": "География и история",
+    "group": "Новые"
+  },
+  {
+    "id": 33,
+    "question": "В ноябре 1989 года открыли переходы через сооружение, разделявшее восточную и западную части столицы Германии. Как называлось это сооружение?",
+    "answer": "Берлинская стена",
+    "category": "География и история",
+    "group": "Новые"
+  },
+  {
+    "id": 34,
+    "question": "Валентина Терешкова стала первой женщиной, побывавшей в космосе. В каком году состоялся её полёт?",
+    "answer": "1963",
+    "category": "География и история",
+    "group": "Новые"
+  },
+  {
+    "id": 35,
+    "question": "На государственном флаге этой североамериканской страны изображён красный кленовый лист. Назовите страну.",
+    "answer": "Канада",
+    "category": "География и история",
+    "group": "Новые"
+  },
+  {
+    "id": 36,
+    "question": "Химический символ этого металла — W. Он отличается очень высокой температурой плавления. Как называется элемент?",
+    "answer": "Вольфрам",
+    "category": "Наука",
+    "group": "Новые"
+  },
+  {
+    "id": 37,
+    "question": "Галилео Галилей наблюдал необычный внешний вид этой планеты, позже выяснилось, что её окружают яркие кольца. Назовите планету.",
+    "answer": "Сатурн",
+    "category": "Наука",
+    "group": "Новые"
+  },
+  {
+    "id": 38,
+    "question": "Парный орган человека фильтрует кровь, участвует в регуляции водного баланса и образовании мочи. Как называется этот орган?",
+    "answer": "Почки",
+    "category": "Наука",
+    "group": "Новые"
+  },
+  {
+    "id": 39,
+    "question": "Единица силы в международной системе единиц названа в честь исследователя законов движения. Как называется единица?",
+    "answer": "Ньютон",
+    "category": "Наука",
+    "group": "Новые"
+  },
+  {
+    "id": 40,
+    "question": "Если белый свет пропустить сквозь призму, он разложится на составляющие цвета. Как называется явление зависимости показателя преломления от длины волны?",
+    "answer": "Дисперсия света",
+    "category": "Наука",
+    "group": "Новые"
+  },
+  {
+    "id": 41,
+    "question": "Для чтения на ощупь используется система, в которой один символ образуется рисунком выпуклых точек, обычно в ячейке из шести позиций. Как называется эта система?",
+    "answer": "Шрифт Брайля",
+    "category": "Нестандартные вопросы",
+    "group": "Новые"
+  },
+  {
+    "id": 42,
+    "question": "В диалогах Платона описано островное государство, которое, согласно преданию, исчезло под водой. Назовите этот легендарный остров.",
+    "answer": "Атлантида",
+    "category": "Нестандартные вопросы",
+    "group": "Новые"
+  },
+  {
+    "id": 43,
+    "question": "Итальянский писатель создал историю деревянной куклы, у которой при определённых обстоятельствах удлиняется нос. Кто написал книгу о Пиноккио?",
+    "answer": "Карло Коллоди",
+    "category": "Нестандартные вопросы",
+    "group": "Новые"
+  },
+  {
+    "id": 44,
+    "question": "Эта известная картина авангардиста впервые была представлена в 1915 году. Она состоит из тёмной геометрической фигуры на светлом фоне. Кто её автор?",
+    "answer": "Казимир Малевич",
+    "category": "Нестандартные вопросы",
+    "group": "Новые"
+  },
+  {
+    "id": 45,
+    "question": "В 1974 году венгерский архитектор Эрнё создал головоломку из вращающихся частей многогранника. Его фамилия вошла в название изобретения. Как обычно называют эту игрушку?",
+    "answer": "Кубик Рубика",
+    "category": "Нестандартные вопросы",
+    "group": "Новые"
+  },
+  {
+    "id": 46,
+    "question": "В шахматах есть один ход, при котором одновременно перемещают две свои фигуры: короля и ладью. Как называется этот ход?",
+    "answer": "Рокировка",
+    "category": "Нестандартные вопросы",
+    "group": "Новые"
+  },
+  {
+    "id": 47,
+    "question": "В Лондоне знаменитое название часто связывают с башней часов у Вестминстерского дворца, хотя первоначально так назвали большой колокол. Какое это название?",
+    "answer": "Биг-Бен",
+    "category": "Нестандартные вопросы",
+    "group": "Новые"
+  },
+  {
+    "id": 48,
+    "question": "В этой настольной игре соперники по очереди ставят чёрные и белые камни на пересечения линий доски, стремясь окружить территорию. Назовите игру.",
+    "answer": "Го",
+    "category": "Нестандартные вопросы",
+    "group": "Новые"
+  },
+  {
+    "id": 49,
+    "question": "Продолжите последовательность простых чисел: два, три, пять, семь, одиннадцать. Какое число идёт дальше?",
+    "answer": "13",
+    "category": "Нестандартные вопросы",
+    "group": "Новые"
+  },
+  {
+    "id": 50,
+    "question": "У двух матерей и двух дочерей нашлись ровно три шарфа, и каждой досталось по одному. Какое минимальное число человек было в этой группе?",
+    "answer": "3",
+    "category": "Нестандартные вопросы",
+    "group": "Новые"
+  },
+  {
+    "id": 51,
+    "question": "В основу этого фильма 1961 года лёг рассказ о перевозке белых цирковых медведей. Как называется этот фильм?",
+    "answer": "Полосатый рейс",
+    "category": "Кино",
+    "group": "Повтор 6.4"
+  },
+  {
+    "id": 52,
+    "question": "В этой советской комедии машина времени переносит героев в эпоху Ивана Грозного. Кто был режиссёром фильма?",
+    "answer": "Леонид Гайдай",
+    "category": "Кино",
+    "group": "Повтор 6.4"
+  },
+  {
+    "id": 53,
+    "question": "Действие мультфильма «Рататуй» разворачивается в Париже, а герой мечтает стать знаменитым поваром. Как зовут эту крысу?",
+    "answer": "Реми",
+    "category": "Кино",
+    "group": "Повтор 6.4"
+  },
+  {
+    "id": 54,
+    "question": "Эта река протекает по европейской части России и впадает в Каспийское море. Она считается самой длинной рекой Европы. Как она называется?",
+    "answer": "Волга",
+    "category": "География",
+    "group": "Повтор 6.4"
+  },
+  {
+    "id": 55,
+    "question": "Итальянский композитор эпохи барокко создал цикл из четырёх скрипичных концертов «Времена года». Как звали этого композитора?",
+    "answer": "Антонио Вивальди",
+    "category": "Культура",
+    "group": "Повтор 6.4"
+  },
+  {
+    "id": 56,
+    "question": "Какой город прозвали Вечным городом?",
+    "answer": "Рим",
+    "category": "География",
+    "group": "Повтор 6.4"
+  },
+  {
+    "id": 57,
+    "question": "Кто сыграл главную роль в фильме «Форрест Гамп» 1994 года?",
+    "answer": "Том Хэнкс",
+    "category": "Кино",
+    "group": "Повтор 6.4"
+  },
+  {
+    "id": 58,
+    "question": "Как зовут крысу-повара из мультфильма «Рататуй»?",
+    "answer": "Реми",
+    "category": "Кино",
+    "group": "Повтор 6.4"
+  },
+  {
+    "id": 59,
+    "question": "Как зовут снеговика из мультфильма «Холодное сердце»?",
+    "answer": "Олаф",
+    "category": "Кино",
+    "group": "Повтор 6.4"
+  },
+  {
+    "id": 60,
+    "question": "Как называется фильм 1999 года о хакере с прозвищем Нео?",
+    "answer": "Матрица",
+    "category": "Кино",
+    "group": "Повтор 6.4"
+  }
+];
+const RATES={luna:{name:"GPT-6 Luna",input:0.1,output:0.5},terra:{name:"GPT-6.1 Terra",input:1,output:5},sol:{name:"GPT-6.2 Sol",input:2,output:10}};
+const KEY="qa-70-demo-v1";
+const $=id=>document.getElementById(id);
+const state={rows:[],cursor:0,attempts:0,errors:0,active:false,stop:false,model:"luna",transport:"browser",limit:60};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const text=(id,value)=>{$(id).textContent=String(value)};
+const tok=s=>Math.max(1,Math.ceil([...s].length/3));
+const usd=x=>"$"+x.toFixed(5).replace(".",",");
+const secs=ms=>(ms/1000).toFixed(2).replace(".",",")+" с";
+function fixture(q){return {answer:q.answer,input:tok(q.question)+30,output:tok(q.answer),mode:"mock"}}
+async function browserMock(q){await sleep(250+q.id%5*60);return fixture(q)}
+async function serverMock(q){
+ const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),3000);
+ try{
+  const response=await fetch("./api/mock",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:q.id,model:state.model}),credentials:"same-origin",signal:controller.signal});
+  if(!response.ok)throw Error("HTTP "+response.status);
+  const x=await response.json();if(x.mode!=="mock"||typeof x.answer!=="string"||!Number.isFinite(x.input)||!Number.isFinite(x.output)||x.input<0||x.output<0)throw Error("Некорректный ответ имитации");
+  return x;
+ }finally{clearTimeout(timeout)}
+}
+function save(){try{sessionStorage.setItem(KEY,JSON.stringify({rows:state.rows,cursor:state.cursor,attempts:state.attempts,errors:state.errors,model:state.model,transport:state.transport,limit:state.limit}))}catch{}}
+function restore(){try{
+ const x=JSON.parse(sessionStorage.getItem(KEY)||"null");if(!x||!Array.isArray(x.rows)||!RATES[x.model]||!["browser","server"].includes(x.transport)||![10,30,60].includes(x.limit))return;
+ if(!Number.isInteger(x.cursor)||x.cursor<0||x.cursor>60||x.rows.length!==x.cursor||!Number.isInteger(x.attempts)||x.attempts<x.cursor||x.attempts>x.limit||x.cursor>x.limit)return;
+ if(x.rows.some((r,i)=>r.id!==QUESTIONS[i].id||!Number.isFinite(r.ms)||!Number.isFinite(r.input)||!Number.isFinite(r.output)||typeof r.answer!=="string"))return;
+ Object.assign(state,{rows:x.rows,cursor:x.cursor,attempts:x.attempts,errors:Number(x.errors)||0,model:x.model,transport:x.transport,limit:x.limit});
+ $("model").value=state.model;$("transport").value=state.transport;$("limit").value=String(state.limit);
+ text("status","Восстановлен тест. Можно продолжить.");
+}catch{}}
+function summary(){const a=state.rows.reduce((s,r)=>({input:s.input+r.input,output:s.output+r.output,ms:s.ms+r.ms}),{input:0,output:0,ms:0});return {...a,cost:(a.input*RATES[state.model].input+a.output*RATES[state.model].output)/1e6}}
+function update(){
+ const s=summary(), rate=RATES[state.model], n=state.rows.length;
+ text("rate",rate.name+": $"+rate.input+" / $"+rate.output+" за 1 млн входных / выходных токенов. Тариф для оценки, зафиксирован 17.12.2026.");
+ $("serverInfo").hidden=state.transport!=="server";$("progress").value=state.cursor; $("progress").max=state.limit;
+ text("count",n+" / "+state.limit);text("avg",n?secs(s.ms/n):"—");text("tokens",s.input+" / "+s.output);text("est",usd(s.cost));text("errors",state.errors);
+ $("start").disabled=state.active||state.attempts>=state.limit;
+ text("start",state.cursor?"Продолжить тест":"Ответить на все вопросы ("+state.limit+")");
+ $("stop").disabled=!state.active||state.stop;$("reset").disabled=state.active; $("copy").disabled=!state.attempts;
+ for(const id of ["model","transport","limit"])$(id).disabled=state.active||state.attempts>0;
+}
+function renderHistory(){const el=$("history");el.replaceChildren();for(const t of state.rows.slice().reverse()){
+ const row=document.createElement("article");row.className="result"; const title=document.createElement("p");title.textContent=t.id+". "+QUESTIONS[t.id-1].question;
+ const a=document.createElement("strong");a.textContent=t.answer;
+ const time=document.createElement("p");time.className="stamp";time.textContent="Имитация · "+secs(t.ms)+" · "+t.input+" / "+t.output+" токенов";
+ row.append(title,a,time);el.append(row);
+}}
+async function run(){
+ if(state.active||state.attempts>=state.limit)return;
+ state.active=true;state.stop=false;update();
+ try{
+  while(state.cursor<state.limit&&state.attempts<state.limit&&!state.stop){
+   const q=QUESTIONS[state.cursor];text("question",q.question);text("answer","Ожидание…");text("expected","");
+   text("status","Вопрос "+q.id+" из "+state.limit+" · имитация");
+   state.attempts++;save();const start=performance.now();let result;
+   try{result=await (state.transport==="server"?serverMock(q):browserMock(q))}
+   catch(e){state.errors++;text("answer","Ошибка тестового запроса");text("status","Тест остановлен: "+(e.message||String(e))+". Использованные попытки: "+state.attempts+" / "+state.limit);save();return}
+   const row={id:q.id,answer:result.answer,input:result.input,output:result.output,ms:performance.now()-start};
+   state.rows.push(row);state.cursor++;text("answer",row.answer);text("expected","Эталон: "+q.answer);save();renderHistory();update();
+   await sleep(20);
+  }
+  text("status",state.cursor===state.limit?"Тест завершён. Можно скопировать отчёт.":state.attempts>=state.limit?"Достигнут лимит попыток. Для другого прогона нажми «Начать новый тест».":"Остановлено: "+state.cursor+" / "+state.limit+". Можно продолжить.");
+ }finally{state.active=false;state.stop=false;save();update()}
+}
+function stop(){if(state.active){state.stop=true;text("status","Остановка после текущего вопроса…");update()}}
+function reset(){if(state.active)return;if(state.attempts>0&&!confirm("Очистить текущий отчёт и начать новый прогон?"))return;Object.assign(state,{rows:[],cursor:0,attempts:0,errors:0});text("question","Вопрос появится при запуске.");text("answer","—");text("expected","");text("status","Готов к запуску.");$("report").hidden=true;text("copyStatus","");save();renderHistory();update()}
+function config(){state.model=$("model").value;state.transport=$("transport").value;state.limit=Number($("limit").value);save();update()}
+function reportText(){const s=summary();return ["Quiz Assistant — тест 7.0 (ИМИТАЦИЯ; НЕ ИЗМЕРЕНИЕ КАЧЕСТВА ИИ)","Модель для расчёта: "+RATES[state.model].name,"Режим: "+state.transport,"Прогресс: "+state.cursor+"/"+state.limit,"Попытки: "+state.attempts+"; ошибки: "+state.errors,"Средняя имитированная задержка: "+(state.rows.length?secs(s.ms/state.rows.length):"—"),"Токены (оценка): "+s.input+" / "+s.output,"Условная стоимость: "+usd(s.cost),"Реально списано: $0",...state.rows.map(r=>r.id+". "+QUESTIONS[r.id-1].question+"\nОтвет (эталон из набора): "+r.answer+"\nВремя имитации: "+secs(r.ms)+" | Токены (оценка): "+r.input+" / "+r.output)].join("\n\n")}
+async function copy(){const report=reportText();try{await navigator.clipboard.writeText(report);text("copyStatus","Отчёт скопирован.")}catch{$("report").value=report;$("report").hidden=false;$("report").select();text("copyStatus","Выдели и скопируй текст отчёта.")}}
+for(const id of ["model","transport","limit"])$(id).addEventListener("change",config);
+$("start").addEventListener("click",run);$("stop").addEventListener("click",stop);$("reset").addEventListener("click",reset);$("copy").addEventListener("click",copy);
+restore();renderHistory();update();
+</script></body></html>
