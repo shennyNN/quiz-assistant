@@ -1,0 +1,1022 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#142538"><title>Quiz Assistant — тест 6.5.1</title><style>
+:root{color-scheme:dark;--bg:#101c2a;--panel:#192b3d;--line:#344b60;--fg:#eaf1f8;--sub:#abc0d0;--accent:#a7e8d2;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#172e42 0%,var(--bg) 62%);color:var(--fg)}main{width:min(100% - 32px,620px);margin:auto;padding:28px 0 32px}
+h1{font-size:29px;letter-spacing:-.9px;line-height:1.13;margin:6px 0 10px}h2{font-size:17px;margin:0 0 12px}.small{color:var(--sub);font-size:13px;line-height:1.55}.kicker{color:var(--accent);font-size:12px;letter-spacing:.08em;font-weight:650}.panel{padding:18px;border:1px solid var(--line);border-radius:18px;background:var(--panel);margin:14px 0}.row{display:flex;gap:8px;align-items:center;justify-content:space-between}.row button{flex:1}
+button,select{font:inherit}button{border:none;border-radius:12px;min-height:48px;padding:12px 14px;font-weight:650;cursor:pointer;background:var(--accent);color:#112c28;width:100%;margin-top:8px}button:disabled{opacity:.42;cursor:not-allowed}.secondary{background:#30465b;color:var(--fg)}
+button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+select{background:#112030;border:1px solid var(--line);color:var(--fg);padding:12px;border-radius:10px;width:100%}.status{background:#112030;border-radius:10px;padding:12px;color:var(--sub);white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.5;margin:12px 0}progress{width:100%;height:9px;accent-color:var(--accent);display:block}.hidden{display:none!important}.answer{font-size:23px;font-weight:650;color:var(--accent);line-height:1.35;overflow-wrap:anywhere;white-space:pre-wrap;margin:12px 0}.metrics{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.metric{border:1px solid var(--line);border-radius:11px;padding:10px}.metric strong{display:block;font-size:21px;font-variant-numeric:tabular-nums}a{color:var(--accent)}.history{display:grid;gap:8px}.result{border-top:1px solid var(--line);padding:10px 0}.result:first-child{border-top:0}.result strong{display:block;margin:4px 0;overflow-wrap:anywhere}.warn{color:#f5d490}
+</style></head>
+<body><main><header><div class="kicker">QUIZ ASSISTANT · ТЕСТ 6.5.1</div><h1>Новые вопросы и глубокий поиск</h1><p class="small">50 новых оригинальных вопросов и 10 нерешённых проверок из 6.4. Сопоставление независимых подсказок и уточнение по разделам статей. Используй для тренировки. Два задания на логику включены для проверки ограничений поиска.</p></header>
+<section class="panel"><h2>1. Загрузка модели</h2><p class="small">Используется прежняя модель (около 279 МБ весов). Если кэш сохранён, повторная загрузка не понадобится. Используй Wi-Fi. Тест использует WebAssembly (CPU); предыдущие модели лучше выгрузить из памяти. При заметном нагреве останови тест.</p><button id="load">Загрузить QA-модель</button><progress id="progress" max="1" value="0" aria-label="Прогресс"></progress><pre class="status" id="loadStatus" role="status">Готова к загрузке.</pre><button id="unload" class="secondary hidden">Выгрузить модель</button></section>
+<section class="panel"><h2>2. Тестовые вопросы</h2><label class="small" for="mode">Источник текста</label><select id="mode"><option value="web">Интернет: Википедия + Wikidata</option></select><p class="small" id="modeInfo"></p><label class="small" for="question">Вопрос</label><select id="question"></select><div class="status" id="analysis" aria-live="polite"></div><details style="margin-top:12px"><summary class="small">Тексты, предоставленные модели</summary><div id="context" class="status"></div></details><button id="ask" disabled>Получить ответ</button><button id="next" class="secondary">Следующий вопрос</button><div style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px">
+<button id="runAll" disabled>Ответить на все вопросы (60)</button>
+<button id="stopAll" class="secondary" disabled>Остановить тест</button>
+<progress id="batchProgress" max="60" value="0" style="width:100%;margin-top:10px;accent-color:var(--accent)"></progress>
+<p id="batchStatus" class="small" role="status">Автоматический тест ещё не запускался.</p>
+</div><div class="answer" id="answer" aria-live="polite">Ответ появится здесь.</div><div class="metrics"><div class="metric"><span class="small">Поиск текста</span><strong id="searchTime">—</strong></div><div class="metric"><span class="small">Работа модели</span><strong id="modelTime">—</strong></div><div class="metric"><span class="small">Всего</span><strong id="total">—</strong></div><div class="metric"><span class="small">Разница баллов</span><strong id="score">—</strong></div></div><p class="small" id="expected"></p><p class="small warn" id="generationStatus" role="status"></p><div id="sources"></div></section>
+<section class="panel"><div class="row"><h2>3. Результаты</h2><span class="small" id="count">0 тестов</span></div><div id="history" class="history"></div><button id="copy" class="secondary" disabled>Скопировать результаты / диагностику</button><textarea id="report" class="hidden" readonly style="width:100%; min-height:160px; margin-top:12px; background:#112030; color:#eaf1f8;"></textarea></section>
+<p class="small">Баллы модели не являются вероятностью правильности. Для интернет-режима применяется экспериментальный порог 3,5, а при сильном результате чтение оставшихся текстов прекращается. Это эвристика, а не гарантия точности. Интернет-режим отправляет выбранный тренировочный вопрос в Википедию и при необходимости в Wikidata; модель выполняется на устройстве. Структурированный факт принимается только при однозначном совпадении сущности и свойства. <a href="./">Вернуться в Quiz Assistant</a>.</p></main>
+<script type="module">
+const $=id=>document.getElementById(id);
+const questions=[
+  {
+    "q": "В фантастической комедии 1985 года подросток Марти Макфлай путешествует во времени на переделанном автомобиле. Как называется этот фильм?",
+    "a": "Назад в будущее",
+    "c": "Контрольный ответ: Назад в будущее.",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "q": "В фильме «Зелёная миля» один из центральных персонажей — заключённый Джон Коффи. Какой актёр исполнил эту роль?",
+    "a": "Майкл Кларк Дункан",
+    "c": "Контрольный ответ: Майкл Кларк Дункан.",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "q": "В фильме «Амели» героиня тайком помогает окружающим и меняет их судьбы. Кто снял эту картину?",
+    "a": "Жан-Пьер Жёне",
+    "c": "Контрольный ответ: Жан-Пьер Жёне.",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "q": "В анимационном фильме студии Pixar 2008 года маленький робот убирает отходы на опустевшей Земле. Как называется мультфильм?",
+    "a": "ВАЛЛ-И",
+    "c": "Контрольный ответ: ВАЛЛ-И.",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "q": "В научно-фантастическом фильме 1979 года экипаж космического корабля «Ностромо» сталкивается с инопланетным существом. Назовите фильм.",
+    "a": "Чужой",
+    "c": "Контрольный ответ: Чужой.",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "q": "В мультфильме «Король Лев» юный Симба должен стать правителем прайда. Как звали его отца?",
+    "a": "Муфаса",
+    "c": "Контрольный ответ: Муфаса.",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "q": "В комедии «Кавказская пленница, или Новые приключения Шурика» главные герои знакомятся на Кавказе. Кто режиссёр фильма?",
+    "a": "Леонид Гайдай",
+    "c": "Контрольный ответ: Леонид Гайдай.",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "q": "В комедии «Бриллиантовая рука» Семён Семёнович Горбунков возвращается из поездки с неожиданным гипсом. Кто сыграл Горбункова?",
+    "a": "Юрий Никулин",
+    "c": "Контрольный ответ: Юрий Никулин.",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "q": "В фильме «Служебный роман» строгая начальница Людмила Прокофьевна Калугина постепенно сближается с одним из сотрудников. Какая актриса исполнила её роль?",
+    "a": "Алиса Фрейндлих",
+    "c": "Контрольный ответ: Алиса Фрейндлих.",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "q": "В телефильме «Гостья из будущего» Алиса Селезнёва пытается защитить прибор, позволяющий читать мысли. Как называется этот прибор?",
+    "a": "Миелофон",
+    "c": "Контрольный ответ: Миелофон.",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "q": "В советской комедии 1964 года пионер Костя Иночкин тайком возвращается в лагерь после исключения. Кто поставил фильм?",
+    "a": "Элем Климов",
+    "c": "Контрольный ответ: Элем Климов.",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "q": "В фильме «Ирония судьбы, или С лёгким паром!» врач Женя Лукашин случайно оказывается в Ленинграде. Кто исполнил роль Лукашина?",
+    "a": "Андрей Мягков",
+    "c": "Контрольный ответ: Андрей Мягков.",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "q": "Фильм «Пятый элемент» вышел в 1997 году и рассказывает о поиске средства спасения мира. Назовите режиссёра картины.",
+    "a": "Люк Бессон",
+    "c": "Контрольный ответ: Люк Бессон.",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "q": "В фильме «Король говорит!» британский монарх Георг VI преодолевает трудности с публичными выступлениями. Кто сыграл Георга VI?",
+    "a": "Колин Фёрт",
+    "c": "Контрольный ответ: Колин Фёрт.",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "q": "В анимационном фильме «Унесённые призраками» девочка Тихиро попадает в загадочный мир духов. Кто режиссёр мультфильма?",
+    "a": "Хаяо Миядзаки",
+    "c": "Контрольный ответ: Хаяо Миядзаки.",
+    "category": "Кино",
+    "group": "Новые"
+  },
+  {
+    "q": "Шесть концертов, которые Иоганн Себастьян Бах посвятил одному из европейских маркграфов, объединены под общим названием. Как называются эти концерты?",
+    "a": "Бранденбургские концерты",
+    "c": "Контрольный ответ: Бранденбургские концерты.",
+    "category": "Музыка",
+    "group": "Новые"
+  },
+  {
+    "q": "В этом английском городе была создана группа The Beatles. Город расположен на реке Мерси. Назовите его.",
+    "a": "Ливерпуль",
+    "c": "Контрольный ответ: Ливерпуль.",
+    "category": "Музыка",
+    "group": "Новые"
+  },
+  {
+    "q": "Фредди Меркьюри выступал с Брайаном Мэем, Роджером Тейлором и Джоном Диконом. Как называлась их группа?",
+    "a": "Queen",
+    "c": "Контрольный ответ: Queen.",
+    "category": "Музыка",
+    "group": "Новые"
+  },
+  {
+    "q": "На этом электронном музыкальном инструменте играют движениями рук возле антенн, не прикасаясь к нему. Как он называется?",
+    "a": "Терменвокс",
+    "c": "Контрольный ответ: Терменвокс.",
+    "category": "Музыка",
+    "group": "Новые"
+  },
+  {
+    "q": "Балет «Лебединое озеро» рассказывает о принцессе, превращённой в лебедя. Кто написал музыку к этому балету?",
+    "a": "Пётр Ильич Чайковский",
+    "c": "Контрольный ответ: Пётр Ильич Чайковский.",
+    "category": "Музыка",
+    "group": "Новые"
+  },
+  {
+    "q": "Опера «Кармен» основана на новелле Проспера Мериме; её действие происходит в Испании. Кто написал музыку к опере?",
+    "a": "Жорж Бизе",
+    "c": "Контрольный ответ: Жорж Бизе.",
+    "category": "Музыка",
+    "group": "Новые"
+  },
+  {
+    "q": "Оркестровая пьеса «Болеро» строится на многократном повторении мелодии и постепенном усилении звучания. Кто её композитор?",
+    "a": "Морис Равель",
+    "c": "Контрольный ответ: Морис Равель.",
+    "category": "Музыка",
+    "group": "Новые"
+  },
+  {
+    "q": "В опере «Волшебная флейта» встречаются персонажи Тамино, Памина и Папагено. Кто создал музыку к этой опере?",
+    "a": "Вольфганг Амадей Моцарт",
+    "c": "Контрольный ответ: Вольфганг Амадей Моцарт.",
+    "category": "Музыка",
+    "group": "Новые"
+  },
+  {
+    "q": "Для постановки пьесы Генрика Ибсена «Пер Гюнт» норвежский композитор написал музыку, в которую вошли «Утро» и «В пещере горного короля». Назовите композитора.",
+    "a": "Эдвард Григ",
+    "c": "Контрольный ответ: Эдвард Григ.",
+    "category": "Музыка",
+    "group": "Новые"
+  },
+  {
+    "q": "У современного стандартного инструмента этого семейства обычно 88 клавиш. Удар молоточка по струне вызывает звук. Как называется инструмент?",
+    "a": "Фортепиано",
+    "c": "Контрольный ответ: Фортепиано.",
+    "category": "Музыка",
+    "group": "Новые"
+  },
+  {
+    "q": "На границе Замбии и Зимбабве находится водопад Виктория. На какой реке он расположен?",
+    "a": "Замбези",
+    "c": "Контрольный ответ: Замбези.",
+    "category": "География и история",
+    "group": "Новые"
+  },
+  {
+    "q": "Этот пролив разделяет Европу и Африку и соединяет Атлантический океан со Средиземным морем. Назовите пролив.",
+    "a": "Гибралтарский пролив",
+    "c": "Контрольный ответ: Гибралтарский пролив.",
+    "category": "География и история",
+    "group": "Новые"
+  },
+  {
+    "q": "У этой европейской страны единственная сухопутная граница — с Испанией; её столица расположена у устья реки Тежу. Назовите страну.",
+    "a": "Португалия",
+    "c": "Контрольный ответ: Португалия.",
+    "category": "География и история",
+    "group": "Новые"
+  },
+  {
+    "q": "Этот крупный город расположен на двух континентах, по обе стороны Босфора. Как он называется сейчас?",
+    "a": "Стамбул",
+    "c": "Контрольный ответ: Стамбул.",
+    "category": "География и история",
+    "group": "Новые"
+  },
+  {
+    "q": "Исландия находится на острове в северной Атлантике. В каком городе размещается правительство страны?",
+    "a": "Рейкьявик",
+    "c": "Контрольный ответ: Рейкьявик.",
+    "category": "География и история",
+    "group": "Новые"
+  },
+  {
+    "q": "В 1519 году из Испании отправилась экспедиция, которой предстояло совершить первое кругосветное плавание. Кто руководил ею при отправлении?",
+    "a": "Фернан Магеллан",
+    "c": "Контрольный ответ: Фернан Магеллан.",
+    "category": "География и история",
+    "group": "Новые"
+  },
+  {
+    "q": "Эта правительница принадлежала к династии Птолемеев и была последней царицей эллинистического Египта. Назовите её.",
+    "a": "Клеопатра VII",
+    "c": "Контрольный ответ: Клеопатра VII.",
+    "category": "География и история",
+    "group": "Новые"
+  },
+  {
+    "q": "В ноябре 1989 года открыли переходы через сооружение, разделявшее восточную и западную части столицы Германии. Как называлось это сооружение?",
+    "a": "Берлинская стена",
+    "c": "Контрольный ответ: Берлинская стена.",
+    "category": "География и история",
+    "group": "Новые"
+  },
+  {
+    "q": "Валентина Терешкова стала первой женщиной, побывавшей в космосе. В каком году состоялся её полёт?",
+    "a": "1963",
+    "c": "Контрольный ответ: 1963.",
+    "category": "География и история",
+    "group": "Новые"
+  },
+  {
+    "q": "На государственном флаге этой североамериканской страны изображён красный кленовый лист. Назовите страну.",
+    "a": "Канада",
+    "c": "Контрольный ответ: Канада.",
+    "category": "География и история",
+    "group": "Новые"
+  },
+  {
+    "q": "Химический символ этого металла — W. Он отличается очень высокой температурой плавления. Как называется элемент?",
+    "a": "Вольфрам",
+    "c": "Контрольный ответ: Вольфрам.",
+    "category": "Наука",
+    "group": "Новые"
+  },
+  {
+    "q": "Галилео Галилей наблюдал необычный внешний вид этой планеты, позже выяснилось, что её окружают яркие кольца. Назовите планету.",
+    "a": "Сатурн",
+    "c": "Контрольный ответ: Сатурн.",
+    "category": "Наука",
+    "group": "Новые"
+  },
+  {
+    "q": "Парный орган человека фильтрует кровь, участвует в регуляции водного баланса и образовании мочи. Как называется этот орган?",
+    "a": "Почки",
+    "c": "Контрольный ответ: Почки.",
+    "category": "Наука",
+    "group": "Новые"
+  },
+  {
+    "q": "Единица силы в международной системе единиц названа в честь исследователя законов движения. Как называется единица?",
+    "a": "Ньютон",
+    "c": "Контрольный ответ: Ньютон.",
+    "category": "Наука",
+    "group": "Новые"
+  },
+  {
+    "q": "Если белый свет пропустить сквозь призму, он разложится на составляющие цвета. Как называется явление зависимости показателя преломления от длины волны?",
+    "a": "Дисперсия света",
+    "c": "Контрольный ответ: Дисперсия света.",
+    "category": "Наука",
+    "group": "Новые"
+  },
+  {
+    "q": "Для чтения на ощупь используется система, в которой один символ образуется рисунком выпуклых точек, обычно в ячейке из шести позиций. Как называется эта система?",
+    "a": "Шрифт Брайля",
+    "c": "Контрольный ответ: Шрифт Брайля.",
+    "category": "Нестандартные вопросы",
+    "group": "Новые"
+  },
+  {
+    "q": "В диалогах Платона описано островное государство, которое, согласно преданию, исчезло под водой. Назовите этот легендарный остров.",
+    "a": "Атлантида",
+    "c": "Контрольный ответ: Атлантида.",
+    "category": "Нестандартные вопросы",
+    "group": "Новые"
+  },
+  {
+    "q": "Итальянский писатель создал историю деревянной куклы, у которой при определённых обстоятельствах удлиняется нос. Кто написал книгу о Пиноккио?",
+    "a": "Карло Коллоди",
+    "c": "Контрольный ответ: Карло Коллоди.",
+    "category": "Нестандартные вопросы",
+    "group": "Новые"
+  },
+  {
+    "q": "Эта известная картина авангардиста впервые была представлена в 1915 году. Она состоит из тёмной геометрической фигуры на светлом фоне. Кто её автор?",
+    "a": "Казимир Малевич",
+    "c": "Контрольный ответ: Казимир Малевич.",
+    "category": "Нестандартные вопросы",
+    "group": "Новые"
+  },
+  {
+    "q": "В 1974 году венгерский архитектор Эрнё создал головоломку из вращающихся частей многогранника. Его фамилия вошла в название изобретения. Как обычно называют эту игрушку?",
+    "a": "Кубик Рубика",
+    "c": "Контрольный ответ: Кубик Рубика.",
+    "category": "Нестандартные вопросы",
+    "group": "Новые"
+  },
+  {
+    "q": "В шахматах есть один ход, при котором одновременно перемещают две свои фигуры: короля и ладью. Как называется этот ход?",
+    "a": "Рокировка",
+    "c": "Контрольный ответ: Рокировка.",
+    "category": "Нестандартные вопросы",
+    "group": "Новые"
+  },
+  {
+    "q": "В Лондоне знаменитое название часто связывают с башней часов у Вестминстерского дворца, хотя первоначально так назвали большой колокол. Какое это название?",
+    "a": "Биг-Бен",
+    "c": "Контрольный ответ: Биг-Бен.",
+    "category": "Нестандартные вопросы",
+    "group": "Новые"
+  },
+  {
+    "q": "В этой настольной игре соперники по очереди ставят чёрные и белые камни на пересечения линий доски, стремясь окружить территорию. Назовите игру.",
+    "a": "Го",
+    "c": "Контрольный ответ: Го.",
+    "category": "Нестандартные вопросы",
+    "group": "Новые"
+  },
+  {
+    "q": "Продолжите последовательность простых чисел: два, три, пять, семь, одиннадцать. Какое число идёт дальше?",
+    "a": "13",
+    "c": "Контрольный ответ: 13.",
+    "category": "Нестандартные вопросы",
+    "group": "Новые"
+  },
+  {
+    "q": "У двух матерей и двух дочерей нашлись ровно три шарфа, и каждой досталось по одному. Какое минимальное число человек было в этой группе?",
+    "a": "3",
+    "c": "Контрольный ответ: 3.",
+    "category": "Нестандартные вопросы",
+    "group": "Новые"
+  },
+  {
+    "q": "В основу этого фильма 1961 года лёг рассказ о перевозке белых цирковых медведей. Как называется этот фильм?",
+    "a": "Полосатый рейс",
+    "c": "Режиссёр Владимир Фетин снял фильм «Полосатый рейс» в 1961 году. В основу сценария положена история перевозки белых медведей.",
+    "category": "Кино",
+    "group": "Повтор 6.4"
+  },
+  {
+    "q": "В этой советской комедии машина времени переносит героев в эпоху Ивана Грозного. Кто был режиссёром фильма?",
+    "a": "Леонид Гайдай",
+    "c": "Машина времени переносит героев к Ивану Грозному в комедии «Иван Васильевич меняет профессию», режиссёр Леонид Гайдай.",
+    "category": "Кино",
+    "group": "Повтор 6.4"
+  },
+  {
+    "q": "Действие мультфильма «Рататуй» разворачивается в Париже, а герой мечтает стать знаменитым поваром. Как зовут эту крысу?",
+    "a": "Реми",
+    "c": "В мультфильме «Рататуй» крысу-повара зовут Реми.",
+    "category": "Кино",
+    "group": "Повтор 6.4"
+  },
+  {
+    "q": "Эта река протекает по европейской части России и впадает в Каспийское море. Она считается самой длинной рекой Европы. Как она называется?",
+    "a": "Волга",
+    "c": "Волга — самая длинная река Европы; протекает по европейской части России и впадает в Каспийское море.",
+    "category": "География",
+    "group": "Повтор 6.4"
+  },
+  {
+    "q": "Итальянский композитор эпохи барокко создал цикл из четырёх скрипичных концертов «Времена года». Как звали этого композитора?",
+    "a": "Антонио Вивальди",
+    "c": "Автор четырёх скрипичных концертов «Времена года» — Антонио Вивальди.",
+    "category": "Культура",
+    "group": "Повтор 6.4"
+  },
+  {
+    "q": "Какой город прозвали Вечным городом?",
+    "a": "Рим",
+    "c": "В Италии много городов с известными историческими памятниками. Рим, столица страны, имеет прозвище «Вечный город». Венеция знаменита каналами, а Флоренция — искусством эпохи Возрождения.",
+    "group": "Повтор 6.4",
+    "category": "География"
+  },
+  {
+    "q": "Кто сыграл главную роль в фильме «Форрест Гамп» 1994 года?",
+    "a": "Том Хэнкс",
+    "c": "В фильме «Форрест Гамп» главную роль исполнил Том Хэнкс.",
+    "category": "Кино",
+    "group": "Повтор 6.4"
+  },
+  {
+    "q": "Как зовут крысу-повара из мультфильма «Рататуй»?",
+    "a": "Реми",
+    "c": "В мультфильме «Рататуй» крыса Реми мечтает стать поваром.",
+    "category": "Кино",
+    "group": "Повтор 6.4"
+  },
+  {
+    "q": "Как зовут снеговика из мультфильма «Холодное сердце»?",
+    "a": "Олаф",
+    "c": "Снеговика из мультфильма «Холодное сердце» зовут Олаф.",
+    "category": "Кино",
+    "group": "Повтор 6.4"
+  },
+  {
+    "q": "Как называется фильм 1999 года о хакере с прозвищем Нео?",
+    "a": "Матрица",
+    "c": "Научно-фантастический фильм «Матрица» вышел в 1999 году и рассказывает о хакере Нео.",
+    "category": "Кино",
+    "group": "Повтор 6.4"
+  }
+];
+const MODEL='onnx-community/xlm-roberta-base-squad2-distilled-ONNX';
+const state={model:null,tokenizer:null,busy:false,loading:false,batchRunning:false,batchStop:false,batchIndex:0,batchStarted:false,tests:[],attempts:[],source:'',loadMs:null,error:''};
+const fmt=v=>Number.isFinite(v)?(v/1000).toFixed(2).replace('.',',')+' с':'—';
+const txt=(id,v)=>{$(id).textContent=String(v);};
+const show=(id,v)=>$(id).classList.toggle('hidden',!v);
+const groups=new Map();
+for(const [i,t] of questions.entries()){
+ const key=t.group==='Повтор 6.4'?'Повтор: 10 нерешённых':t.category;
+ if(!groups.has(key)){const group=document.createElement('optgroup');group.label=key;groups.set(key,group);$('question').append(group);}
+ const o=document.createElement('option');o.value=i;o.textContent=(i+1)+'. '+t.q;groups.get(key).append(o);
+}
+function setButtons(){
+ $('load').disabled=state.loading||state.busy||!!state.model;
+ const locked=state.busy||state.batchRunning;
+ $('ask').disabled=!state.model||state.loading||locked;
+ $('question').disabled=locked;$('mode').disabled=locked;$('next').disabled=locked;
+ $('runAll').disabled=!state.model||state.loading||locked;
+ $('stopAll').disabled=!state.batchRunning||state.batchStop;
+ $('runAll').textContent=state.batchStarted&&state.batchIndex>0&&state.batchIndex<questions.length?'Продолжить тест ('+(questions.length-state.batchIndex)+' осталось)':'Ответить на все вопросы ('+questions.length+')';
+ show('unload',!!state.model&&!locked&&!state.loading);
+ $('copy').disabled=!(state.tests.length||state.error||state.model);
+}
+function getQuestion(){return questions[Number($('question').value)||0];}
+function preview(){
+ const local=$('mode').value!=='web';
+ txt('modeInfo',local?'Используются подготовленные справочные тексты.':'Поиск по тексту вопроса, проверка структурированных фактов и извлечение из источников. Ожидаемые ответы не используются алгоритмом.');
+ txt('context',local?getQuestion().c:'Источники появятся после поиска.');
+ const a=planQuestion(getQuestion().q);txt('analysis','Подсказки: '+a.clues+'\nЧто спрашивают: '+a.focus+'\nТип ответа: '+a.kind+'\nЗапрос: '+a.queries[0]);
+}
+$('mode').addEventListener('change',preview);$('question').addEventListener('change',preview);$('next').addEventListener('click',()=>{$('question').value=String((Number($('question').value)+1)%questions.length);preview();});
+async function importLib(){
+ const cdns=[
+  ['unpkg','https://unpkg.com/@huggingface/transformers@3.8.1/dist/transformers.min.js'],
+  ['jsDelivr','https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1'],
+  ['esm.sh','https://esm.sh/@huggingface/transformers@3.8.1?bundle']
+ ];
+ for(const [name,url] of cdns){
+  txt('loadStatus','Библиотека: '+name+'…\n'+state.attempts.join('\n'));
+  let timer;
+  try{
+   const lib=await Promise.race([import(url),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('истекло время ожидания')),25000)})]);
+   if(!lib.AutoTokenizer||!lib.AutoModelForQuestionAnswering)throw Error('несовместимая библиотека');
+   state.source=name;state.attempts.push(name+': успешно');return lib;
+  }catch(e){state.attempts.push(name+': '+e.message);}finally{clearTimeout(timer);}
+ }
+ throw Error('Библиотека недоступна на всех источниках.');
+}
+async function load(){
+ if(state.loading||state.model)return;
+ const start=performance.now();state.loading=true;state.error='';state.source='';state.attempts=[];setButtons();$('progress').value=0;
+ try{
+  const lib=await importLib();
+  lib.env.allowLocalModels=false;
+  lib.env.useBrowserCache=true;
+  if(lib.env.backends?.onnx?.wasm)lib.env.backends.onnx.wasm.numThreads=1;
+  const progress_callback=p=>{
+   if(Number.isFinite(p.progress))$('progress').value=Math.min(1,Math.max(0,p.progress/100));
+   txt('loadStatus','Источник: '+state.source+'\n'+(p.status||'Подготовка')+' '+(p.file||p.name||'')+(Number.isFinite(p.progress)?' '+p.progress.toFixed(1)+'%':''));
+  };
+  state.tokenizer=await lib.AutoTokenizer.from_pretrained(MODEL,{progress_callback});
+  state.model=await lib.AutoModelForQuestionAnswering.from_pretrained(MODEL,{dtype:'q8',device:'wasm',progress_callback});
+  state.loadMs=performance.now()-start;$('progress').value=1;txt('loadStatus','Готово: '+MODEL+'\nWASM · q8 · '+fmt(state.loadMs));
+ }catch(e){state.error=e.message||String(e);state.model=null;state.tokenizer=null;txt('loadStatus','Ошибка: '+state.error+'\n'+state.attempts.join('\n'));$('progress').value=0;}
+ finally{state.loading=false;setButtons();}
+}
+// XLM-RoBERTa pairs have this layout: <s> question </s></s> context </s>.
+// Compare the highest context span against the SQuAD2 null span at index 0.
+function selectSpan(ids,starts,ends,sep){
+ const split=ids.findIndex((v,i)=>i>0&&v===sep&&ids[i+1]===sep);
+ if(split<0)throw Error('Не найдена граница вопроса и текста.');
+ const from=split+2,last=ids.indexOf(sep,from),to=last<0?ids.length:last;
+ if(from>=to)throw Error('Пустой контекст.');
+ let best={start:from,end:from,value:-Infinity};
+ for(let a=from;a<to;a++){
+  for(let b=a;b<Math.min(to,a+24);b++){
+   const value=starts[a]+ends[b];if(value>best.value)best={start:a,end:b,value};
+  }
+ }
+ if(!Number.isFinite(best.value))throw Error('Нет допустимого фрагмента.');
+ return {...best,margin:best.value-(starts[0]+ends[0])};
+}
+async function extract(question,context){
+ const tokenized=await state.tokenizer(question,{text_pair:context,truncation:true,max_length:384});
+ const ids=Array.from(tokenized.input_ids.data,Number);
+ const sep=Number(state.tokenizer.sep_token_id??2);
+ const output=await state.model(tokenized);
+ const span=selectSpan(ids,output.start_logits.data,output.end_logits.data,sep);
+ const raw=state.tokenizer.decode(ids.slice(span.start,span.end+1),{skip_special_tokens:true}).trim();
+ const clean=s=>s.toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+ // A decoded span must still be found in the actual supplied source.
+ const verified=raw&&clean(context).includes(clean(raw));
+ return {...span,raw,answer:span.margin>0&&verified?raw:'Нет данных'};
+}
+const STOP=new Set('как какова каково каков какой какая какое какие какую какого кто что чья чей чьё где когда у в на из и о по есть называется называют прозвали знаменитая знаменитый знаменитое известная известно наряду с со самая самый самое обозначается символом является находится'.split(' '));
+function terms(text){
+ return (text.match(/[\p{L}\p{N}]+/gu)||[]).filter(w=>!STOP.has(w.toLowerCase()));
+}
+function stem(w){
+ const x=w.toLowerCase().replace(/ё/g,'е');return x.length>=6?x.slice(0,5):x;
+}
+function quoted(q){return q.match(/«([^»]+)»/u)?.[1]||'';}
+function countryName(q){
+ const m=q.trim().replace(/[?.!]+$/u,'').match(/столица\s+([^?.!]+)$/iu);
+ return m?m[1].trim().replace(/ии$/iu,'ия').replace(/ы$/iu,'а'):'';
+}
+function shortKeywords(q){
+ const symbol=q.match(/\b[A-Z][a-z]?\b/);
+ if(symbol&&/химическ|элемент|символ/iu.test(q))return '"'+symbol[0]+'" "химический элемент"';
+ const country=countryName(q);if(country)return '"'+country+'" столица';
+ const title=quoted(q);
+ if(title){
+  const film=/фильм|мультфильм|режисс|снял|поставил/iu.test(q);
+  const role=q.match(/(?:сыграл[аи]?|исполнил[аи]? роль)\s+(.+?)\s+в фильм/iu)?.[1];
+  if(role&&role!=='главную роль')return '"'+title+'" '+role.replace(/[^\p{L}\p{N} -]/gu,'')+' актёр';
+  if(/кто.*(?:снял|поставил|режисс)/iu.test(q))return '"'+title+'" '+(q.match(/\b(?:19|20)\d{2}\b/)?.[0]||'')+' фильм';
+  return '"'+title+'" '+terms(q.replace(/«[^»]+»/u,'')).join(' ')+(film?'':'');
+ }
+ // Retain meaningful superlatives, but omit filler tokens.
+ return (/сам[аыое]+\s+/iu.test(q)?'самая ':'')+(terms(q).join(' ')||q);
+}
+// Multi-sentence analysis uses only the question, never the answer key.
+const FILLER=new Set('это этот эта эти этой этого этому этот тот та такой такой-то такое такие о оной её его их он она они который которая которые которого которую которой в котором во ещё затем после перед между среди вместе случайно считается известен известна известны знаменит знаменитый является стали стал стала был была были былo есть зовут звали называют называется имя именем именуют вопрос речь какой какая какое какие как кто кем где когда почему что чем чём какому какую какого какова сколько какой-то таким таким-то данная данной данный образом именно является также очень данный данная картине картины картину фильмом фильм этот фильме фильмов героев героях героя данному персонажу персонажа этого роли роль его её год году года годах под для над при через без около вокруг вместо сам сама само сами свой своя свои своего свойств вышел вышла выходил экраны экран действие происходит разворачивается какой-либо как-то знаменитая известный легенда отличается выдающимися'.split(' '));
+function analyzeQuestion(q){
+ const sentences=(q.match(/[^.!?]+[.!?]+|[^.!?]+$/gu)||[q]).map(x=>x.trim()).filter(Boolean);
+ const end=sentences[sentences.length-1]||q;
+ const clues=sentences.slice(0,-1).join(' ');
+ if(sentences.length===1)return {query:shortKeywords(q),clues:q,focus:end};
+ const quotedNames=[...q.matchAll(/«([^»]+)»/gu)].map(x=>x[1]);
+ const quoteWords=new Set(quotedNames.flatMap(x=>terms(x).map(stem)));
+ const years=[...new Set(q.match(/\b(?:1[5-9]|20)\d{2}\b/g)||[])];
+ const symbol=/химическ|элемент|металл/iu.test(q)?q.match(/\b[A-Z][a-z]?\b/)?.[0]:null;
+ const intent=/режисс|снял|поставил/iu.test(end)?'режиссёр фильм':/акт[её]р|сыграл|исполнил/iu.test(end)?'актёр роль':/столица/iu.test(end)?'столица':/композитор/iu.test(end)?'композитор':/автор|написал|придумал/iu.test(end)?'автор':/стране|стран[ауеы]/iu.test(end)?'страна':/фильм/iu.test(end)?'фильм':/планет/iu.test(q)?'планета':/рек[аиуе]/iu.test(q)?'река':'';
+ if(symbol)return {clues,focus:end,query:'"'+symbol+'" "химический элемент"'};
+ const intentWords=new Set(terms(intent).map(stem));
+ const cleaned=q.replace(/«[^»]+»/gu,' ').replace(/\b\d{4}\b/g,' ');
+ const chosen=new Map();
+ for(const [i,t] of (cleaned.match(/[\p{L}\p{N}]+/gu)||[]).entries()){
+  const lower=t.toLocaleLowerCase('ru'),st=stem(t);
+  if(t.length<3||STOP.has(lower)||FILLER.has(lower)||quoteWords.has(st)||intentWords.has(st))continue;
+  const proper=/^[А-ЯЁA-Z][а-яёa-z]+$/u.test(t)&&i>0;
+  let priority=(proper?4:0)+(t.length>=7?1:0)+(new RegExp('(?:^|\\s)'+t+'(?:\\s|[.,?!]|$)','iu').test(clues)?1:0);
+  const old=chosen.get(st);
+  if(!old||priority>old.priority)chosen.set(st,{t,i,priority});
+ }
+ // Preserve names, dates, and original clue order. Keep the query short.
+ const budget=Math.max(3,10-quotedNames.reduce((n,x)=>n+Math.min(3,x.split(/\s+/).length),0)-years.length);
+ const words=[...chosen.values()].sort((a,b)=>b.priority-a.priority||a.i-b.i).slice(0,budget).sort((a,b)=>a.i-b.i).map(x=>x.t);
+ const query=[...quotedNames.map(x=>'"'+x+'"'),...years,...words,intent].filter(Boolean).join(' ').trim()||shortKeywords(q);
+ const concise=[...quotedNames.map(x=>'"'+x+'"'),...years,...[...chosen.values()].sort((a,b)=>b.priority-a.priority||a.i-b.i).slice(0,quotedNames.length?3:5).sort((a,b)=>a.i-b.i).map(x=>x.t),intent].filter(Boolean).join(' ').trim();
+ return {query,concise,clues,focus:end};
+}
+function keywords(q){return analyzeQuestion(q).query;}
+// No answer keys are read by search, intent classification, or candidate selection.
+function planQuestion(q){
+ const a=analyzeQuestion(q), focus=a.focus||q, all=q;
+ const symbol=/химическ|элемент|металл/iu.test(all)?all.match(/\b[A-Z][a-z]?\b/)?.[0]:null;
+ const quotes=[...all.matchAll(/«([^»]+)»/gu)];
+ const movieQuote=all.match(/(?:мультфильм[аеуы]?|фильм[аеуы]?|комеди[ияю])\s+«([^»]+)»/iu)?.[1];
+ const workQuote=all.match(/(?:картин[аеуы]?|роман[аеуы]?|произведени[ея]|концерт[оаы]*|цикл[ае]?)\s+«([^»]+)»/iu)?.[1]||quotes[0]?.[1]||'';
+ const year=all.match(/\b(?:1[5-9]|20)\d{2}\b/)?.[0]||'';
+ let kind='текст',property='',target='',role='',type='';
+ if(symbol){kind='символ элемента';type='element';}
+ else if(/столиц/iu.test(focus)){kind='столица';property='P36';type='country';target=countryName(focus);if(/^(?:е[её]|этой|данной|его|этого)$/iu.test(target))target='';}
+ else if(/режисс|снял|поставил/iu.test(focus)){kind='режиссёр';property='P57';type='film';target=movieQuote||workQuote;}
+ else if(/сыграл|акт[её]р|исполнил.*роль/iu.test(focus)){kind='актёр';property='P161';type='film';target=movieQuote;
+   role=all.match(/(?:сыграл[аи]?|исполнил[аи]? роль)\s+(.+?)\s+в фильм/iu)?.[1]||'';
+   if(/главн.*роль/iu.test(role))role='';
+ }
+ else if(/композитор|кто.*музык/iu.test(focus)){kind='композитор';property='P86';type='work';target=workQuote;}
+ else if(/автор|написал|придумал/iu.test(focus)){
+  kind='автор';property=/картин|персонаж/iu.test(all)?'P170':'P50';type='work';target=workQuote;
+ }
+ else if(/в какой.*стран|в какой стране/iu.test(focus)){kind='страна объекта';property='P17';type='place';target=all.match(/(?:[Гг]ород|[Гг]ороде)\s+([А-ЯЁ][а-яё-]+)/u)?.[1]||'';}
+ else if(/как.*(?:называ|назван)|кто (?:этот|такая|такой)|какая|какой|какое|назовите|назови|что за/iu.test(focus)){
+  if(/фильм|комеди/iu.test(all)&&/фильм|комеди/iu.test(focus)){kind='название фильма';type='film';}
+  else if(/река|рекой|реку/iu.test(all)){kind='название реки';type='river';}
+  else if(/планет/iu.test(all)){kind='название планеты';type='planet';}
+  else if(/уч[её]н/iu.test(all)){kind='имя человека';type='person';}
+  else if(/стран/iu.test(all)&&/стран/iu.test(focus)){kind='название страны';type='country';}
+  else if(/город/iu.test(all)){kind='название города';type='place';}
+ }
+ // Capitalized multi-word clues, e.g. a character name; no expected answer used.
+ const proper=[...all.replace(/«[^»]+»/gu,' ').matchAll(/[А-ЯЁ][а-яё-]+(?:\s+[А-ЯЁ][а-яё-]+){1,3}/gu)].map(m=>m[0]).filter(Boolean);
+ if(kind==='актёр'&&!role)role=proper.find(x=>!/Гарри Поттер/iu.test(x))||'';
+ if(kind==='актёр'&&!target&&role){role=role.replace(/^(?:капитан|доктор|герой|персонаж)\s+/iu,'');target=role;type='character';property='P175';}
+ if(kind==='автор'&&!target&&proper.length&&/персонаж/iu.test(focus)){target=proper[0];type='character';property='P170';}
+ if(!target&&kind==='текст'&&movieQuote){target=movieQuote;type='film';}
+ const cityList=all.match(/(?:города|городами|городов)\s*[:—–-]\s*([А-ЯЁ][а-яё-]+)\s+(?:и|,)\s*([А-ЯЁ][а-яё-]+)/u);
+ const cities=cityList&&kind==='столица'?[cityList[1],cityList[2]]:[];
+ const anchor=(a.clues||'').match(/(?:называется|именуется|известна под названием)\s+([а-яёА-ЯЁ-]{4,})(?=[.!?,;]|\s)/u)?.[1]||'';
+ const characterName=proper.find(x=>!/^(?:Большим|Святого|Солнечной)/u.test(x))||'';
+ const characterQuestion=!!movieQuote&&/как зовут|под каким именем|как называется персонаж/iu.test(focus);
+ const alias=all.match(/(?:прозвали|прозывают|называют)\s+([^?.!]+)$/iu)?.[1]?.replace(/[?.!]+$/u,'')||'';
+ let queries=[];
+ const add=x=>{x=String(x||'').trim().replace(/\s+/gu,' ');if(x&&!queries.includes(x))queries.push(x);};
+ if(symbol){add('"'+symbol+'" химический элемент');}
+ else if(target){
+  if(type==='film'){add('"'+target+'" '+(year?year+' ':'')+'фильм');add('"'+target+'"'+(year?' '+year:''));}
+  else {add('"'+target+'"'+(year&&type==='work'?' '+year:''));add(target);}
+ }
+ else {
+  const clean=(a.concise||a.query).split(/\s+/u).filter(w=>!['актёр','роль','режиссёр','автор','фильм','столица'].includes(w)).join(' ');
+  // Shorter query first, richer description only if evidence is weak.
+  if(anchor&&type==='country')add(anchor);
+  if(type==='film'){
+   // Preserve the last descriptive noun phrase, the year and the expected object type.
+   const clueWords=terms(a.clues||q).filter(w=>w.length>=4&&!FILLER.has(w.toLowerCase())&&!/^(фильм|комеди|режисс|геро|основ|рассказ|знаменит|год|извест|трагическ)/iu.test(w)&&!/^\d+$/.test(w));
+   const tail=[...new Set(clueWords.length>5?[...clueWords.slice(0,3),...clueWords.slice(-2)]:clueWords)].join(' ');
+   if(tail)add([tail,year,'фильм'].filter(Boolean).join(' '));
+  }
+  add(clean+(type==='film'&&!/фильм|комеди/iu.test(clean)?' фильм':''));add(a.query);
+ }
+ return {kind,property,target,type,role,symbol,year,cities,anchor,characterName,characterQuestion,alias,queries:queries.slice(0,2),clues:a.clues,focus};
+}
+function qaQuestion(q){
+ if(/^как называют страну\s+/iu.test(q))return q.replace(/^как называют страну\s+/iu,'Какую страну называют ');
+ if(/^страна,\s*знаменитая/iu.test(q))return q.replace(/^страна,\s*знаменитая/iu,'Какая страна знаменита').replace(/[.]?$/,'?');
+ return q;
+}
+function stripHtml(s){return String(s||'').replace(/<[^>]*>/g,' ').replace(/&quot;/g,'"').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();}
+function normal(s){return String(s||'').toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,' ').trim();}
+function titleBase(s){return normal(String(s).replace(/\s*\([^)]*\)\s*$/u,''));}
+function shortPassage(article,snippet,q,title){
+ const keys=new Set(terms(q).map(stem));
+ const chunks=String(article||'').replace(/\s+/g,' ').split(/(?<=[.!?;])\s+/u).filter(Boolean).map(s=>s.trim());
+ const words=v=>new Set(terms(v).map(stem));
+ const role=/кто.*(?:снял|поставил|режисс)/iu.test(q)?/режисс|поставил|снял/iu:/сыграл|главную роль/iu.test(q)?/роль|актёр|актер|исполнил|сыграл/iu:null;
+ const score=v=>[...words(v)].filter(w=>keys.has(w)).length+(role?.test(v)?2:0);
+ const ranked=chunks.map((v,i)=>({v,i,score:score(v)})).sort((a,b)=>b.score-a.score||a.i-b.i);
+ let selected=[];
+ if(ranked[0])selected.push(ranked[0].v.slice(0,275));
+ if(snippet&&snippet.length>15&&!selected.some(v=>normal(v).includes(normal(snippet))))selected.push(snippet.slice(0,230));
+ if(ranked[1]?.score>0&&!snippet)selected.push(ranked[1].v.slice(0,170));
+ return (title+'. '+[...new Set(selected)].join(' ')).slice(0,510);
+}
+async function requestJson(url,params,limit=8000){
+ const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),limit);
+ try{
+  url=new URL(url);url.search=new URLSearchParams({...params,format:'json',origin:'*'});
+  const res=await fetch(url,{signal:controller.signal,credentials:'omit'});
+  if(!res.ok)throw Error('HTTP '+res.status);
+  const data=await res.json();if(data.error)throw Error(data.error.code||'Ошибка поиска.');
+  return data;
+ }finally{clearTimeout(timer);}
+}
+async function searchDocs(q,query){
+ const data=await requestJson('https://ru.wikipedia.org/w/api.php',{action:'query',generator:'search',gsrsearch:query,gsrnamespace:'0',gsrlimit:'6',list:'search',srsearch:query,srnamespace:'0',srlimit:'6',srprop:'snippet',prop:'extracts|pageprops',ppprop:'disambiguation|wikibase_item',exintro:'1',explaintext:'1',exchars:'1800',exlimit:'max',formatversion:'2'});
+ const snippets=new Map((data.query?.search||[]).map(r=>[r.pageid,stripHtml(r.snippet)]));
+ const plan=planQuestion(q),keys=new Set(terms(q).map(stem)), needle=plan.target;
+ return (data.query?.pages||[]).filter(p=>p.pageid&&(p.extract?.trim()||snippets.get(p.pageid))&&!(p.pageprops&&'disambiguation'in p.pageprops)&&!/\(значения\)|^Список одноимённых/iu.test(p.title)).map(p=>{
+   const title=p.title;
+   const overlap=terms(title).map(stem).filter(w=>keys.has(w)).length;
+   const match=needle&&titleBase(title)===normal(needle);
+   const year=q.match(/\b(?:19|20)\d{2}\b/)?.[0];
+   const film=/фильм|режисс|снял|поставил/iu.test(q);
+   const filmMatch=film&&match&&/фильм|мультфильм|кинокомеди|кинокартина/iu.test(title+' '+(p.extract||'').slice(0,220));
+   const yearMatch=year&&(title+' '+(p.extract||'').slice(0,200)).includes(year);
+   return {title,pageid:p.pageid,evidence:((p.extract||'')+' '+(snippets.get(p.pageid)||'')).slice(0,2800),text:shortPassage(p.extract,snippets.get(p.pageid),q,title),url:'https://ru.wikipedia.org/?curid='+p.pageid,entity:p.pageprops?.wikibase_item||'',matched:!!match,filmMatch:!!filmMatch,yearMatch:!!yearMatch,rank:(p.index??99)-0.25*overlap-(match?3:0)-(filmMatch?1:0)-(yearMatch?1:0)};
+ }).sort((a,b)=>a.rank-b.rank).slice(0,4);
+}
+function evidenceScore(q,d){
+ const plan=planQuestion(q);
+ const important=new Set(terms(plan.clues||q).filter(w=>w.length>=4&&!FILLER.has(w.toLowerCase())&&!/^(фильм|герой|страна|город|река|планета|комедия|год|главн|назван)/iu.test(w)).map(stem));
+ const source=new Set(terms(d.title+' '+(d.evidence||d.text)).map(stem));
+ let score=[...important].filter(w=>source.has(w)).length;
+ if(plan.year&&(d.title+' '+d.evidence).includes(plan.year))score+=2;
+ const sourceText=d.evidence||d.text||'';
+ // Agreement on a superlative plus a named scope is stronger than an isolated noun.
+ const phrase=(q.match(/(?:сам[аыой]+\s+[а-яё-]+\s+[а-яё-]+\s+[А-ЯЁ][а-яё-]+|крупнейш[а-яё]+\s+[а-яё-]+)/iu)||[])[0];
+ if(phrase){const ws=terms(phrase).map(stem);if(ws.length>=2&&ws.every(w=>source.has(w)))score+=3;}
+ if(plan.anchor&&normal(sourceText).includes(normal(plan.anchor)))score+=2;
+ if(plan.target&&titleBase(d.title)===normal(plan.target))score+=6;
+ return score;
+}
+async function findDocuments(q,queries=[]){
+ const p=planQuestion(q), merged=new Map();
+ function merge(docs){for(const d of docs){const old=merged.get(d.url);if(!old||d.rank<old.rank)merged.set(d.url,d);}}
+ const correctTarget=d=>p.target&&titleBase(d.title)===normal(p.target)&&
+  (p.type!=='film'||d.filmMatch&&(!p.year||d.yearMatch));
+ if(p.target){
+  for(const query of p.queries){queries.push(query);try{const docs=await searchDocs(q,query);merge(docs);if(docs.some(correctTarget))break;}catch(e){if(!merged.size)throw e;break;}}
+ }else{
+  // At most two independent, small searches. Start at the same time rather than
+  // paying for two network round trips. No repeated requests on server failure.
+  const qs=p.queries.slice(0,2);queries.push(...qs);
+  const responses=await Promise.allSettled(qs.map(x=>searchDocs(q,x)));
+  for(const r of responses)if(r.status==='fulfilled')merge(r.value);
+  if(responses.every(r=>r.status==='rejected'))throw responses[0].reason;
+ }
+ return [...merged.values()].sort((a,b)=>(Number(correctTarget(b))-Number(correctTarget(a)))||(evidenceScore(q,b)-evidenceScore(q,a))||a.rank-b.rank).slice(0,6);
+}
+function fragmentQuery(q){
+ const p=planQuestion(q),clues=p.clues||q;
+ const words=terms(clues).filter(w=>w.length>=4&&!FILLER.has(w.toLowerCase())&&!/^(фильм|мультфильм|комеди|год|геро|основ|рассказ|знаменит|извест|картин)/iu.test(w)&&!/^\d+$/.test(w));
+ const tail=words.slice(-5);
+ if(tail.length<3)return '';
+ // Keep independent descriptive clues, dropping year and an intermediate modifier.
+ return [...new Set([tail[0],tail[1],tail[tail.length-1]])].join(' ');
+}
+async function relatedFilmSearch(q,docs,queries){
+ const p=planQuestion(q);if(p.target||p.type!=='film')return [];
+ const fragment=fragmentQuery(q);
+ const candidates=docs.filter(d=>evidenceScore(q,d)>=3&&!/^(список|телепередача)/iu.test(d.title));
+ const named=candidates.map(d=>d.title.match(/«([^»]+)»/u)?.[1]).find(Boolean);
+ const related=named&&p.year?'"'+named+'" фильм '+p.year:'';
+ const query=[related,fragment].find(x=>x&&!queries.includes(x));
+ if(!query)return [];
+ queries.push(query);return searchDocs(q,query);
+}
+async function sectionPassage(q,docs,queries){
+ const p=planQuestion(q);
+ if(!p.target||p.type!=='film'||(!p.characterQuestion&&p.kind!=='актёр'))return null;
+ const doc=docs.find(d=>d.pageid&&d.filmMatch&&(!p.year||d.yearMatch));
+ if(!doc)return null;
+ const data=await requestJson('https://ru.wikipedia.org/w/api.php',{action:'parse',pageid:doc.pageid,prop:'sections',formatversion:'2'},4500);
+ const sections=data.parse?.sections||[];
+ const choices=p.kind==='актёр'?[/^в ролях$/iu,/актёр|актер|персонаж/iu,/сюжет/iu]:[/^сюжет$/iu,/персонаж/iu,/^в ролях$/iu];
+ let chosen;
+ for(const pattern of choices){chosen=sections.find(x=>pattern.test(stripHtml(x.line)));if(chosen)break;}
+ if(!chosen)return null;
+ queries.push('Раздел статьи: '+doc.title+' / '+stripHtml(chosen.line));
+ const page=await requestJson('https://ru.wikipedia.org/w/api.php',{action:'parse',pageid:doc.pageid,section:chosen.index,prop:'text',formatversion:'2'},5000);
+ const html=page.parse?.text;if(typeof html!=='string')return null;
+ // Parse into an inert document. Never insert remote HTML into the page.
+ const parsed=new DOMParser().parseFromString(html,'text/html');
+ parsed.querySelectorAll('script,style,sup,.reference,.mw-editsection,.navbox').forEach(n=>n.remove());
+ const blocks=[...parsed.querySelectorAll('p,li,tr')].map(e=>e.textContent.replace(/\s+/gu,' ').trim()).filter(Boolean);
+ const body=blocks.join('\n').slice(0,18000);if(!body)return null;
+ const keys=new Set(terms(q.replace(/«[^»]+»/gu,'')).filter(w=>!FILLER.has(w.toLowerCase())).map(stem));
+ const chunks=blocks.flatMap(v=>v.split(/(?<=[.!?;])\s+/u)).map((v,i)=>({v,i,score:terms(v).map(stem).filter(x=>keys.has(x)).length})).sort((a,b)=>b.score-a.score||a.i-b.i);
+ const relevant=chunks.slice(0,2).map(x=>x.v.slice(0,280)).join(' ');
+ return {...doc,title:doc.title+' — '+stripHtml(chosen.line),text:(doc.title+'. '+relevant).slice(0,620),evidence:body,section:true};
+}
+function activeClaims(e,p){
+ const rows=(e?.claims?.[p]||[]).filter(x=>x.rank!=='deprecated'&&x.mainsnak?.snaktype==='value');
+ const preferred=rows.filter(x=>x.rank==='preferred');return preferred.length?preferred:rows;
+}
+function idsOf(e,p){return [...new Set(activeClaims(e,p).map(x=>x.mainsnak?.datavalue?.value?.id).filter(x=>/^Q\d+$/.test(x||'')))];}
+async function getEntities(ids,props='claims|labels|descriptions'){
+ const keys=[...new Set(ids)].filter(x=>/^Q\d+$/.test(x||'')).slice(0,40);
+ if(!keys.length)return {};
+ const data=await requestJson('https://www.wikidata.org/w/api.php',{action:'wbgetentities',ids:keys.join('|'),props,languages:'ru|en'},5000);
+ return data.entities||{};
+}
+function label(e){return e?.labels?.ru?.value||'';}
+function desc(e){return (e?.descriptions?.ru?.value||'')+' '+(e?.descriptions?.en?.value||'');}
+function isType(e,type){
+ const classes=idsOf(e,'P31'), d=desc(e);
+ if(type==='film')return classes.includes('Q11424')||(/фильм|мультфильм|feature film|animated film/iu.test(d)&&idsOf(e,'P57').length>0);
+ if(type==='country')return classes.includes('Q6256')||classes.includes('Q3624078')||/государств|country|sovereign state/iu.test(d);
+ if(type==='river')return classes.includes('Q4022')||/\b river\b|река/iu.test(d);
+ if(type==='planet')return classes.includes('Q634')||/планет[аиы]|planet|gas giant|газовый гигант/iu.test(d);
+ if(type==='person')return classes.includes('Q5');
+ if(type==='character')return classes.includes('Q95074')||/персонаж|fictional character/iu.test(d);
+ if(type==='element')return classes.includes('Q11344')||/химический элемент|chemical element/iu.test(d);
+ if(type==='place')return ['Q515','Q3957','Q486972','Q15284'].some(x=>classes.includes(x))||/город|\bcity\b|\btown\b|населённый пункт/iu.test(d);
+ if(type==='work')return !classes.includes('Q5');
+ return false;
+}
+function hasYear(e,year,d){if(!year)return true;return activeClaims(e,'P577').some(x=>String(x.mainsnak?.datavalue?.value?.time||'').includes(year+'-'))||d.yearMatch;}
+function roleMatches(query,other){
+ const wanted=new Set(terms(query).filter(w=>w.length>2).map(stem)),got=new Set(terms(other).filter(w=>w.length>2).map(stem));
+ return wanted.size>0&&[...wanted].every(x=>[...got].some(y=>x===y||(Math.min(x.length,y.length)>=4&&(x.startsWith(y)||y.startsWith(x)))));
+}
+async function actorIds(e,plan){
+ if(!plan.role)return []; // Never assume the first listed actor is the lead.
+ const rows=activeClaims(e,'P161');
+ const roleIDs=[...new Set(rows.flatMap(r=>(r.qualifiers?.P453||[]).map(x=>x.datavalue?.value?.id)).filter(Boolean))].slice(0,40);
+ const roles=await getEntities(roleIDs,'labels|aliases');
+ const matched=rows.filter(r=>{
+  const names=(r.qualifiers?.P4633||[]).map(x=>typeof x.datavalue?.value==='string'?x.datavalue.value:x.datavalue?.value?.text).filter(Boolean);
+  for(const qual of r.qualifiers?.P453||[]){
+   const entity=roles[qual.datavalue?.value?.id];if(entity){names.push(label(entity),...(entity.aliases?.ru||[]).map(x=>x.value));}
+  }
+  return names.some(x=>x&&roleMatches(plan.role,x));
+ });
+ return [...new Set(matched.map(x=>x.mainsnak?.datavalue?.value?.id).filter(Boolean))];
+}
+async function symbolFact(plan){
+ const data=await requestJson('https://www.wikidata.org/w/api.php',{action:'wbsearchentities',search:plan.symbol,language:'en',uselang:'ru',type:'item',limit:'12'},4500);
+ const es=await getEntities((data.search||[]).map(x=>x.id));
+ const matches=Object.values(es).filter(e=>activeClaims(e,'P246').some(x=>x.mainsnak?.datavalue?.value===plan.symbol)&&isType(e,'element')&&label(e));
+ if(matches.length!==1)return null;const e=matches[0];
+ return {answer:label(e),title:'Wikidata · '+e.id+' (P246)',url:'https://www.wikidata.org/wiki/'+e.id,method:'Wikidata: символ'};
+}
+async function readTitles(titles){
+ const data=await requestJson('https://ru.wikipedia.org/w/api.php',{action:'query',titles:titles.join('|'),redirects:'1',prop:'pageprops',ppprop:'wikibase_item|disambiguation',formatversion:'2'},4500);
+ return (data.query?.pages||[]).filter(p=>p.pageid&&p.pageprops?.wikibase_item&&!('disambiguation'in p.pageprops));
+}
+async function sharedCountryCapital(plan,queries){
+ if(plan.cities.length!==2)return null;
+ queries.push('Связь городов: '+plan.cities.join(' + '));
+ const pages=await readTitles(plan.cities);
+ if(pages.length!==2)return null;
+ const es=await getEntities(pages.map(p=>p.pageprops.wikibase_item));
+ const cities=pages.map(p=>es[p.pageprops.wikibase_item]);
+ if(cities.some(e=>!e||!/город|city|town/iu.test(desc(e))))return null;
+ const a=idsOf(cities[0],'P17'),b=idsOf(cities[1],'P17');
+ const shared=a.filter(x=>b.includes(x));if(shared.length!==1)return null;
+ const country=(await getEntities(shared))[shared[0]];
+ if(!isType(country,'country'))return null;
+ const caps=idsOf(country,'P36');if(caps.length!==1)return null;
+ const cap=label((await getEntities(caps,'labels'))[caps[0]]);
+ return cap?{answer:cap,title:plan.cities.join(' + ')+' → '+label(country)+' · P17 → P36',url:'https://www.wikidata.org/wiki/'+shared[0],method:'Wikidata: связь городов'}:null;
+}
+async function characterFact(e,d,plan){
+ const ids=idsOf(e,'P674');
+ if(!ids.length)return null;
+ const chars=Object.values(await getEntities(ids,'labels|aliases|descriptions'));
+ const name=plan.characterName;
+ let matches=[];
+ if(name){matches=chars.filter(ch=>{
+  const aliases=(ch.aliases?.ru||[]).map(x=>x.value);
+  const names=[label(ch),...aliases];
+  return names.some(x=>x&&roleMatches(name,x)&&roleMatches(x,name));
+ });}
+ // A character's identity cannot be inferred merely from being in the cast list.
+ if(matches.length!==1||!label(matches[0])||alreadyInQuestion(label(matches[0]),plan.clues+' '+plan.focus))return null;
+ return {answer:label(matches[0]),title:d.title+' · Wikidata (P674)',url:'https://www.wikidata.org/wiki/'+e.id,method:'Wikidata: персонаж'};
+}
+async function structuredFact(q,docs){
+ const p=planQuestion(q);
+ if(p.symbol)return symbolFact(p);
+ if(!p.type||!docs.length)return null;
+ const es=await getEntities(docs.map(d=>d.entity));
+ const rows=docs.map(d=>({d,e:es[d.entity],score:evidenceScore(q,d)})).filter(x=>x.e&&isType(x.e,p.type)&&(p.type!=='film'||hasYear(x.e,p.year,x.d))).sort((a,b)=>b.score-a.score||a.d.rank-b.d.rank);
+ if(!rows.length){
+  if(p.type==='country'&&!p.property&&p.anchor){
+   const candidates=docs.filter(d=>titleBase(d.title)===normal(p.anchor)&&evidenceScore(q,d)>=2);
+   if(candidates.length===1){const d=candidates[0],e=es[d.entity],ids=idsOf(e,'P17');if(ids.length===1){const target=(await getEntities(ids))[ids[0]];if(isType(target,'country')&&label(target))return {answer:label(target),title:d.title+' · Wikidata (P17)',url:'https://www.wikidata.org/wiki/'+e.id,method:'Wikidata: страна объекта'};}}
+  }return null;
+ }
+ let row;
+ if(p.target){const exact=rows.filter(x=>titleBase(x.d.title)===normal(p.target)||normal(label(x.e))===normal(p.target)||(p.type==='character'&&roleMatches(p.target,label(x.e))&&roleMatches(label(x.e),p.target)));if(exact.length!==1){
+   const withProperty=exact.filter(x=>p.property&&idsOf(x.e,p.property).length);
+   if(withProperty.length===1)row=withProperty[0];
+   else if(withProperty.length>1&&withProperty[0].score>=8&&withProperty[0].score-withProperty[1].score>=2)row=withProperty[0];
+   else return null;
+  }else row=exact[0];}
+ else {
+  row=rows[0];
+  const superlative=p.type==='river'&&/сам[а-яё]*\s+длинн[а-яё]*\s+рек[а-яё]*\s+[А-ЯЁ][а-яё-]+/iu.test(q);
+  if(superlative){
+   const scope=q.match(/сам[а-яё]*\s+длинн[а-яё]*\s+рек[а-яё]*\s+([А-ЯЁ][а-яё-]+)/iu)?.[1];
+   const explicit=rows.filter(x=>{const pat=new RegExp('сам[а-яё]*\\s+длинн[а-яё]*\\s+рек[а-яё]*\\s+'+scope,'iu');return scope&&pat.test(x.d.evidence||x.d.text||'');});
+   if(explicit.length===1)row=explicit[0];else if(row.score<4||(rows[1]&&row.score-rows[1].score<2))return null;
+  }else if(row.score<4||(rows[1]&&row.score-rows[1].score<2))return null;
+ }
+ const {d,e}=row;
+ if(p.characterQuestion){const character=await characterFact(e,d,p);if(character)return character;}
+ if(!p.property){
+  // Title as answer only when a validated type and substantive clues agree.
+  if(p.target||!label(e)||alreadyInQuestion(label(e),q))return null;
+  return {answer:label(e),title:d.title+' · Wikidata ('+e.id+')',url:'https://www.wikidata.org/wiki/'+e.id,method:'Wikidata: объект'};
+ }
+ let ids=p.property==='P161'?await actorIds(e,p):idsOf(e,p.property);
+ if(ids.length!==1)return null;
+ const answer=label((await getEntities(ids,'labels'))[ids[0]]);
+ return answer?{answer,title:d.title+' · Wikidata ('+p.property+')',url:'https://www.wikidata.org/wiki/'+e.id,method:'Wikidata: '+p.property}:null;
+}
+function alreadyInQuestion(answer,q){
+ const a=terms(answer).map(stem);const b=new Set(terms(q).map(stem));
+ return !a.length||a.every(x=>b.has(x));
+}
+function qaEvidenceOK(prediction,d,plan){
+ if(prediction.answer==='Нет данных')return false;
+ const a=prediction.answer;
+ if(['режиссёр','актёр','автор','композитор'].includes(plan.kind)){
+  const words=a.match(/[\p{L}-]+/gu)||[];
+  if(words.length<2||words.length>7||!words.some(w=>/^[А-ЯЁA-Z]/u.test(w)))return false;
+  const markers=plan.kind==='режиссёр'?/режисс|поставил|снял/iu:plan.kind==='актёр'?/акт[её]р|сыграл|исполнил|в роли/iu:plan.kind==='композитор'?/композитор|написал|создал/iu:/автор|написал|создал/iu;
+  const text=d.evidence||d.text||'';
+  const ns=normal(a);
+  return text.split(/(?<=[.!?;])\s+/u).some(x=>normal(x).includes(ns)&&markers.test(x));
+ }
+ return true;
+}
+function renderSources(docs){
+ $('sources').replaceChildren();
+ for(const d of docs){
+  if(!d.url)continue;
+  const p=document.createElement('p');p.className='small';
+  const a=document.createElement('a');a.textContent=d.title;a.href=d.url;a.target='_blank';a.rel='noopener noreferrer';
+  p.append(a);$('sources').append(p);
+ }
+}
+async function run(batch=false){
+ if(!state.model||state.busy||(state.batchRunning&&batch!==true))return;
+ state.busy=true;setButtons();const t=getQuestion(),mode=$('mode').value==='web'?'web':'local';
+ const expected=mode==='web'?(t.webExpected??t.a):t.a;const analysis=planQuestion(t.q);
+ const start=performance.now();let searchMs=0,modelMs=0,answer='Нет данных',margin=null,raw='',err='',docs=[],chosen='',attempts=[],method='QA',queries=[];
+ txt('answer','Ожидаю ответ…');txt('searchTime','—');txt('modelTime','—');txt('total','—');txt('score','—');txt('expected','');txt('generationStatus','Подготовка…');renderSources([]);
+ try{
+  if(mode==='web'){
+   txt('generationStatus','Проверяю поисковые источники…');const ts=performance.now();
+   let fact=null;
+   if(analysis.symbol){queries.push('Wikidata: '+analysis.symbol);try{fact=await symbolFact(analysis);}catch(e){/* use text fallback */}}
+   if(!fact&&analysis.cities.length===2)try{fact=await sharedCountryCapital(analysis,queries);}catch(e){/* fallback to text search */}
+   if(!fact){
+    docs=await findDocuments(t.q,queries);
+    if(!analysis.symbol)try{fact=await structuredFact(t.q,docs);}catch(e){/* optional structured lookup */}
+    if(!fact&&analysis.type==='film'&&!analysis.target){try{
+      const extra=await relatedFilmSearch(t.q,docs,queries);
+      if(extra.length){docs=[...new Map([...extra,...docs].map(d=>[d.url,d])).values()].sort((a,b)=>evidenceScore(t.q,b)-evidenceScore(t.q,a)).slice(0,6);fact=await structuredFact(t.q,docs);}
+     }catch(e){/* optional related film search */}}
+   }
+   if(!fact)try{const section=await sectionPassage(t.q,docs,queries);if(section)docs=[section,...docs];}catch(e){/* optional section lookup */}
+   if(fact){answer=fact.answer;raw=answer;chosen=fact.title;method=fact.method;docs=[{title:fact.title,text:fact.answer,url:fact.url},...docs];}
+   searchMs=performance.now()-ts;
+  }else docs=[{title:'Подготовленный текст',text:t.c}];
+  txt('searchTime',fmt(searchMs));txt('context',docs.map(d=>d.title+'\n'+d.text).join('\n\n')||'Текст не найден.');renderSources(docs);
+  if(docs.length&&!method.startsWith('Wikidata')){
+   const ms=performance.now();
+   const selected=mode==='web'&&analysis.type==='film'&&analysis.target?docs.filter(d=>d.filmMatch&&(!analysis.year||d.yearMatch)):docs;
+   for(const [i,d] of selected.slice(0,3).entries()){
+    txt('generationStatus','Читаю текст '+(i+1)+' из '+Math.min(3,docs.length)+'…');
+    const prediction=await extract(mode==='web'?qaQuestion(t.q):t.q,d.text);
+    if(mode==='web'&&(prediction.margin<3.5||alreadyInQuestion(prediction.answer,t.q)||!qaEvidenceOK(prediction,d,analysis)))prediction.answer='Нет данных';
+    attempts.push({...prediction,title:d.title});
+    if(mode==='web'&&prediction.answer!=='Нет данных'&&prediction.margin>=8)break;
+   }
+   modelMs=performance.now()-ms;
+   // Prefer higher span-vs-null margin among extracted, source-verified candidates.
+   const sorted=attempts.slice().sort((a,b)=>b.margin-a.margin);
+   const winner=sorted.find(x=>x.answer!=='Нет данных')||sorted[0];
+   if(winner){answer=winner.answer;margin=winner.margin;raw=winner.raw;chosen=winner.title;}
+  }
+  txt('generationStatus',answer==='Нет данных'?'Нет уверенного фрагмента.':method.startsWith('Wikidata')?'Найден структурированный факт. Проверь источник.':'Найден фрагмент текста. Проверь источник.');
+ }catch(e){err=e.message||String(e);txt('generationStatus','Ошибка: '+err);answer='Ошибка';}
+ finally{
+  const total=performance.now()-start;txt('answer',answer);txt('searchTime',fmt(searchMs));txt('modelTime',fmt(modelMs));txt('total',fmt(total));txt('score',margin===null?'—':margin.toFixed(2));txt('expected','Ожидаемый ответ: '+expected+(chosen?' · Источник: '+chosen:''));
+  state.tests.push({question:t.q,group:t.group,category:t.category,mode,answer,expected,raw,margin,searchMs,modelMs,total,chosen,method,analysis,queries,err,docs:docs.map(d=>d.title),attempts});
+  state.busy=false;renderHistory();setButtons();
+ }
+}
+async function runAll(){
+ if(!state.model||state.busy||state.loading||state.batchRunning)return;
+ if(state.batchIndex>=questions.length)state.batchIndex=0;
+ state.batchRunning=true;state.batchStarted=true;state.batchStop=false;
+ $('batchProgress').max=questions.length;$('batchProgress').value=state.batchIndex;
+ setButtons();
+ try{
+  while(state.batchIndex<questions.length&&!state.batchStop){
+   const i=state.batchIndex;
+   $('question').value=String(i);preview();
+   txt('batchStatus','Вопрос '+(i+1)+' из '+questions.length+' · обработано '+i);
+   await run(true);
+   state.batchIndex=i+1;$('batchProgress').value=state.batchIndex;
+   // Give the interface time to process the stop button and render results.
+   await new Promise(resolve=>setTimeout(resolve,80));
+  }
+  txt('batchStatus',state.batchIndex===questions.length?'Готово: обработано '+state.batchIndex+' из '+questions.length+'. Можно скопировать отчёт.':'Остановлено: '+state.batchIndex+' из '+questions.length+'. Результаты сохранены в истории.');
+ }catch(e){txt('batchStatus','Тест остановлен: '+(e.message||String(e)));}
+ finally{state.batchRunning=false;state.batchStop=false;setButtons();}
+}
+function stopAll(){
+ if(!state.batchRunning)return;
+ state.batchStop=true;
+ txt('batchStatus','Останавливаю после завершения текущего вопроса…');
+ setButtons();
+}
+function renderHistory(){
+ const h=$('history');h.replaceChildren();txt('count',state.tests.length+' тестов');
+ for(const t of state.tests){
+  const row=document.createElement('div');row.className='result';
+  const p=document.createElement('span');p.className='small';p.textContent=(t.group||'')+' · '+(t.category||'')+' · '+t.question;
+  const a=document.createElement('strong');a.textContent=t.answer;
+  const time=document.createElement('span');time.className='small';time.textContent='Поиск: '+fmt(t.searchMs)+' · модель: '+fmt(t.modelMs)+' · всего: '+fmt(t.total);
+  row.append(p,a,time);h.append(row);
+ }
+}
+async function copyReport(){
+ const report=['Quiz Assistant — тест 6.5.1, XLM-RoBERTa QA',MODEL+' · q8 · WASM','Источник библиотеки: '+state.source,...state.attempts,'Загрузка: '+fmt(state.loadMs),state.error,...state.tests.map((t,i)=>(i+1)+'. '+(t.mode==='web'?'ИНТЕРНЕТ':'ГОТОВЫЙ ТЕКСТ')+' — '+t.question+'\nНабор: '+t.group+' / '+t.category+'\nПодсказки: '+t.analysis.clues+'\nЧто спрашивают: '+t.analysis.focus+'\nТип ответа: '+t.analysis.kind+'\nЗапрос: '+(t.mode==='web'?(t.queries.join(' → ')||'не отправлялся'):'не отправлялся')+'\nОтвет: '+t.answer+'\nОжидалось: '+t.expected+'\nКандидат: '+t.raw+' | Разница баллов: '+(t.margin===null?'—':t.margin.toFixed(2))+'\nПоиск: '+fmt(t.searchMs)+' | Модель: '+fmt(t.modelMs)+' | Всего: '+fmt(t.total)+'\nМетод: '+t.method+'\nИсточник: '+t.chosen+'\nСтатьи: '+t.docs.join('; ')+'\nОбработано фрагментов: '+t.attempts.length+(t.err?'\nОшибка: '+t.err:''))].join('\n\n');
+ try{await navigator.clipboard.writeText(report);txt('copy','Скопировано');}catch{$('report').value=report;show('report',true);$('report').select();}
+}
+$('load').addEventListener('click',load);$('ask').addEventListener('click',()=>run());$('runAll').addEventListener('click',runAll);$('stopAll').addEventListener('click',stopAll);$('copy').addEventListener('click',copyReport);
+$('unload').addEventListener('click',async()=>{if(state.busy||state.batchRunning||!state.model)return;state.loading=true;setButtons();try{await state.model.dispose();txt('loadStatus','Модель выгружена из памяти.');}catch(e){txt('loadStatus','Ошибка выгрузки: '+e.message);}finally{state.model=null;state.tokenizer=null;state.loading=false;setButtons();}});
+preview();setButtons();
+</script></body></html>
